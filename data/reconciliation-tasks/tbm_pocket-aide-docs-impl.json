@@ -11382,7 +11382,7 @@
   {
     "id": "rct_20261129-0001",
     "toBeModelId": "tbm_pocket-aide-docs-impl",
-    "status": "assessing",
+    "status": "action_required",
     "trigger": {
       "detectedAt": "2026-11-29T08:18:43Z",
       "source": "version_change",
@@ -11401,6 +11401,10 @@
       "toBe": "관측 2026-11-29T08:21:53Z · docs/ 트리 `c03c62785112fd66e0c9d06b08714b562fd32c80` = 점유 currentVersion과 일치.\n- 변경 창 docs 변경 6파일: product/prd-ai-chat.md(AC10 개정)·product/test-ai-chat.md(개정)·product/doc-tracker/2026-11.md(변경 이력 1행)·user-journeys/JRN-chat-task-request.md(접수 표시 1줄)·comment-policy/ledger.md(±)·user-journeys 외 문서 0건.\n- 실측 AC 112개(PRD-1 10·PRD-2 4·PRD-3 5·PRD-4 5·PRD-5 4·PRD-6 6·PRD-7 6·PRD-8 11·PRD-9 13·PRD-10 14·PRD-11 12·PRD-12 22) — 창 전과 동일(AC 신설·폐기 0). test-ai-chat.md 시나리오 9개 — 창 전과 동일.\n- AC10이 요구하는 저장 성공 문구는 그대로 「요청 저장됨 · 부모 확인 대기」(prd-ai-chat.md:85) · 검증 방법 「저장 성공 문구가 「대기」인지(「처리됨」이 아닌지)」 · test-ai-chat.md 시나리오 7 「1~2단계: 「요청 저장됨 · 부모 확인 대기」로 말한다(「처리됨」이 아니다)」.\n- AC10의 새 접수 항목 「검토를 기다리던 작업에 보낸 요청은 「예정」으로 접수된다」(플랫폼 AC-N7 6번) · 「앱은 상태를 스스로 바꾸지 않는다 — 저장이 성공하면 작업 목록을 다시 읽어」·검증 방법 「접수」 — relay(accepted·pending·attempts)나 모니터 레인 인계 결과를 사용자에게 말하는 문장은 docs/ 에 0건이다.\n- tracker 집계는 창에서 무변경: 합계 111 · PRD-1 행 9 · 「미검증 AC 30」 — 실측 AC 112와 어긋난 상태 유지. T-1 행 「시나리오 수 8 · 구현됨 7 · 부분 구현 1(시나리오 7)」 — 문서 실물 9개(구현됨 6·부분 1·목표 모델 미구현 2) 그대로. test-ai-chat.md 시나리오 5·9의 「구현 상태: 목표 모델 — 상태 운영은 미구현」도 그대로.\n- 사용자 여정은 JRN-chat-task-request.md의 접수 표시 1줄만 바뀜 · mockups·design-system·runbook 변경 0건.",
       "gap": "#447은 review→planned 접수와 저장 뒤 재조회를 같은 커밋의 문서·구현 양쪽에 넣어 그 부분은 맞지만, #449는 저장 결과를 relay 3분류(accepted·pending·재전달)와 상태별 힌트로 새로 갈랐는데 그에 대응하는 제품 SSOT 문장이 docs/ 에 0건이다. 동시에 PRD AC10·test-ai-chat 시나리오 7이 요구하는 리터럴 「요청 저장됨 · 부모 확인 대기」이 코드에서 사라져 구현↔문서가 어긋난다. tracker 집계 불일치·T-1 목표 상태 모델 미구현은 앞선 창(#437)이 만든 것이고 이번 창은 고치지 않았다.",
       "summarizedAt": "2026-11-29T08:22:10Z"
+    },
+    "assessment": {
+      "reason": "조치 필요(action_required) — 이번 창(#449)이 만든 새 사용자 대면 동작(저장 결과를 relay 3분류로 구별하고 상태별 힌트를 준 것)에 제품 SSOT가 없고 그 gap을 맡은 열린 형제 task가 없다.\n\n[근거] 창(251cc68..c6743b9)=커밋 2개(#447·#449), 재계산 as-is(android:56c3f7bd…·backend:0cacbdc2…)·to-be(c03c6278…)=점유 currentVersion과 일치. ① #449(c6743b9)가 android chat/ChatTasks.kt:355-386 에 ChatTaskRequestRelay(accepted|pending|attempts)·chatTaskRequestNote·chatTaskRequestHint 를 새로 넣고 backend internal/chat/task_requests.go:86-127 에 TaskRequestRelay 를 더했다. 저장 뒤 문장이 「모니터에 전달했어요」/「다시 전달했어요」/「아직 닿지 못했어요」/「모니터가 다음 확인 때 접수해요」 4분기로 갈라지고 저장 전 힌트도 needsAttention 여부에 따라 갈라졌다. ② 이 relay 개념과 4개 문구는 docs/ 어디에도 없다(grep 0건). PRD AC10:85·test-ai-chat 시나리오 7이 요구한 리터럴 「요청 저장됨 · 부모 확인 대기」은 android/app/src/main 에 0건이 되어 AC10 검증 방법 「저장 성공 문구가 「대기」인지(「처리됨」이 아닌지)」와 어긋난다. ③ backend `go test ./internal/chat/... ./internal/handlers/...` → ok(internal/chat 22.682s·internal/handlers 29.971s), 안드로이드 단위 테스트는 실행하지 못했다.\n\n[적용 기준] drift 판정 기준 4(문서 없는 구현)·3(구현 ↔ 문서 불일치), to-be 목표 4·1, 「충돌 시 기본 방향」(문서가 SSOT).\n\n[형제 task] 같은 모델 파일의 열린 형제 11건은 미구현 AC·여정 의무(rct_20261104-0007·rct_20261105-0001)·tracker 집계(rct_20261106-0001·rct_20261119-0001)·#397·#407·#412·#417·#418·#423·T-1 목표 모델과 T-1 행(rct_20261128-0003)처럼 명시된 범위만 맡고 있어 #449 의 relay 구분을 맡는 형제는 없다.\n\n[반대 방향 근거] #447은 같은 커밋에서 AC10·검증 방법·T-1 「제출의 접수」·JRN·tracker 이력을 함께 넣어 review→planned 접수를 문서화했고 구현도 저장 뒤 loadTasks 재조회와 앱이 상태를 스스로 옮기지 않음을 만족한다(ChatViewModel.kt:287). relay·플랫폼 AC-N14는 comment-policy 원장에 재측정으로만 적혀 제품 SSOT에는 없어 상위 계약으로 갈음할 수 없다. 실측 AC 112·시나리오 9는 창 전과 같아 수 변화가 없고, tracker 집계 불일치·T-1 목표 상태 모델은 앞선 창(#437) 것이며 rct_20261128-0003이 맡고 있다. ios/ 는 범위 밖이다.",
+      "assessedAt": "2026-11-29T08:24:00Z"
     }
   }
 ]
