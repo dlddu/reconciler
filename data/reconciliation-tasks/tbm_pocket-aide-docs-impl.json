@@ -11466,7 +11466,7 @@
   {
     "id": "rct_20261201-0001",
     "toBeModelId": "tbm_pocket-aide-docs-impl",
-    "status": "assessing",
+    "status": "action_required",
     "trigger": {
       "detectedAt": "2026-12-01T17:19:01Z",
       "source": "version_change",
@@ -11485,6 +11485,10 @@
       "toBe": "관측 2026-12-01T17:22Z · docs/ 트리 `9f1dfc83f9a35b4dbca3855f0ca855dce1577af8` = 점유 currentVersion과 일치.\n- #458의 docs 변경 4파일: product/prd-ai-chat.md(AC1 설명·검증 방법 개정) · data-model/erd.md(`transcript_delivered` 컬럼 1행) · data-model/query-patterns.md(Q-97 호출처 `Store::SetPlatform`→`Store::setPlatform`) · comment-policy/ledger.md(주석 줄 수 재측정 + 마이그레이션 0026 등재 1행).\n- 실측 AC 112개(prd-ai-chat 10 · affirmation 4 · approval-gate 22 · github-monitor 14 · keyboard-extension 13 · routines 4 · scratchpad 5 · session-platform 12 · shortcut-voice 6 · stt-engine 6 · todo 5 · widget 11) — 창 전과 동일(AC 신설·폐기 0).\n- AC1 개정 요지(2026-12-01): 플랫폼 읽기가 잠깐 실패해도 답을 놓지 않는다 — 5xx·시간 초과·끊긴 연결은 다시 읽고, **세션이 없어졌을 때(404)나 플랫폼이 10분 넘게 읽히지 않을 때만** 그만둔다 · 그만둔 답이 실제로 계속 진행 중이면 다음 보내기·대기 메시지는 그 답 뒤에 새 답을 세우지 않고 그 답에 다시 붙어 「입력 중」에 이어 보인다 · 다시 붙은 답은 이미 「중단됨」으로 남긴 부분을 되풀이하지 않고 그 뒤 내용만 새 답으로 남긴다.\n- tracker(`docs/product/doc-tracker/2026-11.md`)는 이 창에서 무변경 — 인벤토리 합계 111·PRD-1 9, 「현재 상태 요약」 AC 102, 「이번 달 변경 이력」 마지막 행 2026-11-28 · #458 행 0건. 실측 AC 112와 불일치 유지.\n- PRD-12(`docs/product/prd-session-platform.md`:106)는 플랫폼 오류 분류를 401(인증 실패·재로그인)·404(없음/권한 없음)·413(요청 과대)·409(점유 충돌·잠시 후 재시도)·503으로 적는다.",
       "gap": "#458은 구현과 같은 커밋에 PRD-1 AC1을 개정해 읽기 재시도·포기한 턴에 다시 붙기 계약을 문서화했다. 그러나 AC1은 포기를 404와 10분 초과로 한정한 데 비해 구현 `transientRead`는 401·403·409·413 등 그 밖의 4xx에서 즉시 따라가기를 포기한다 — PRD-12가 정식 오류 분류로 적은 상태들이다. 이번 창이 만든 것은 이 AC1 개정과 그 부조치이며, 이전 창 잔여 gap(트커 집계 111↔112·T-1 8↔9·#449 relay 문구 SSOT·#423 「중단됨」 SSOT·미구현 AC·AC 미귀속 여정 의무)은 이번 창이 좁히지 않았다.",
       "summarizedAt": "2026-12-01T17:22:33Z"
+    },
+    "assessment": {
+      "reason": "조치 필요(action_required) — 이번 창(#458)이 만든 AC1 개정과 구현의 포기 조건 불일치 1건이 남아 있고 그 gap을 맡은 열린 형제 task가 없다.\n\n[근거] 창(4e6da61..cff9cee)=커밋 1개(#458). 러너 계약 재계산 as-is(android:f38984a1…·backend:f4f9e68c…)·to-be(9f1dfc83…)=점유 currentVersion과 일치. AC1(2026-12-01 개정)은 읽기 실패의 포기를 「세션이 없어졌을 때(404)나 플랫폼이 10분 넘게 읽히지 않을 때만」으로 한정한다. 구현 `transientRead`(codex.go)는 재시도 대상을 0·408·429·3xx·5xx로만 잡고 그 밖의 상태(401·403·409·413 등)는 `follow()`에서 즉시 포기한다. PRD-12(prd-session-platform.md:106)는 401(인증 실패)·404(없음/권한 없음)·413(요청 과대)·409(점유 충돌·잠시 후 재시도)·503을 플랫폼의 정식 오류 분류로 적으므로, 그 가운데 404를 뺀 상태는 10분을 기다리지 않고 그 자리에서 답을 「중단됨」으로 끊는다 — AC1이 고치려던 바로 그 손실이다. 그 밖의 #458 계약(5xx 재시도·10분 포기·404 즉시 포기·중단됨 부분 미반복·「입력 중」에 다시 붙기·대기 메시지가 그 턴 뒤로 감)은 구현과 항목별로 맞고 android 변경 0건이며, `go test -count=1 ./internal/chat/...` → ok(internal/chat 28.611s)다.\n\n[적용 기준] drift 판정 기준 3(구현 ↔ 문서 불일치)·to-be 목표 1, 「충돌 시 기본 방향」(문서가 SSOT).\n\n[열린 형제] 같은 모델 파일의 열린 형제 13건은 미구현 AC·AC 미귀속 여정 의무(rct_20261104-0007·rct_20261105-0001)·tracker 집계(T-1 8↔9 포함)(rct_20261106-0001·rct_20261119-0001·rct_20261128-0003)·#423 「중단됨」 SSOT(rct_20261126-0001)·#449 relay 문구 SSOT(rct_20261129-0001)·#424·#441 tracker·T-1 서술(rct_20261130-0002)·#412·#417·#418·탭·승인 알림·인증 다이얼로그처럼 명시된 범위만 맡고 있어 이 불일치를 맡는 형제는 없다. rct_20261126-0001은 「중단됨」 표시의 SSOT 부재가 그 몫이고 이번 AC1 개정은 그 표시 규약을 오히려 채워 그 gap을 좁혔다 — 포기 조건 집합 불일치는 그와 다른 항목이다.\n\n[반대 방향 근거] 재시도·다시 붙기 자체는 문서와 구현이 같은 커밋에 있어 기준 4의 새 문서 없는 구현이 아니다. AC 112·T-1 시나리오 9로 수가 줄지 않았고 data-model 2파일과 주석 원장 재측정은 이 모델의 판정 대상이 아니다.",
+      "assessedAt": "2026-12-01T17:22:51Z"
     }
   }
 ]
