@@ -146,6 +146,7 @@ PLANNER_BODY = """
 14. planned 뒤에는 task도 PR도 다시 쓰지 않는다 — 자기 오타라도 예외 없이 보고만 한다.
 15. (다)는 정의 슬라이스 규칙을 크기·순서까지 그대로 따른다 — 예산만큼 채워 가져간다.
 16. 이번 트리거가 만든 차이만이라는 것은 범위를 줄이는 사유가 아니다.
+17. (가)는 형제가 그 항목을 실제로 맡을 때만 쓴다 — 형제 계획이 있으면 그 계획이 그 항목을 닫음으로 잡아야 한다.
 """
 
 
@@ -210,6 +211,10 @@ class PlannerProfileTest(unittest.TestCase):
         rep = self.check(PLANNER_BODY + "\n| 정의가 이 task에 맡긴 의무 | 정의 「개정 메모」 절 | 범위 밖 (마) — 이어받는 주체: 감지 단계 | 원문 인용 |\n")
         self.assertTrue(any("(마)로 미루는 예시" in e for e in rep.errors))
 
+    def test_ga_requires_sibling_to_hold_item(self):
+        rep = self.check(PLANNER_BODY.replace("17. (가)는 형제가 그 항목을 실제로 맡을 때만 쓴다 — 형제 계획이 있으면 그 계획이 그 항목을 닫음으로 잡아야 한다.\n", ""))
+        self.assertTrue(any("(가)는 형제" in e for e in rep.errors))
+
     def test_self_check_before_planned(self):
         # 2026-11-27 run 45929848187: planned 뒤 정정 커밋 2개(lock 위반).
         rep = self.check(PLANNER_BODY.replace("13. 마지막 자체 점검은 planned 전이 전에 끝낸다.\n", ""))
@@ -254,6 +259,7 @@ REVIEW_BODY = """
 10. (나)는 대상 레포에 열린 `제안:` PR이 있어야 성립한다. (나)는 예외라 (마)로 바꿔 읽지 않고 거부한다.
 11. 수동 승인 대상이라는 것은 범위 밖 사유((라))가 아니다 — 그 사유로 뺀 행은 거부한다.
 12. (다)는 인용만이 아니라 정의가 정한 크기·예산을 계획이 실제로 채웠는지 실측한다.
+13. (가)는 지목한 형제의 계획 대조표에서 그 항목이 닫음인지 본다 — 범위 밖으로 둔 것이면 떠넘김이라 거부한다.
 """
 
 
@@ -305,6 +311,11 @@ class ValidateWorkReviewProfileTest(unittest.TestCase):
         rep = self.write(body=REVIEW_BODY.replace("(나)는 예외라 (마)로 바꿔 읽지 않고 거부한다.", ""))
         self.assertEqual(rep.errors, [])
         self.assertTrue(any("예외" in w for w in rep.warnings))
+
+    def test_review_checks_sibling_scope_for_ga(self):
+        # 2026-12-09 run 48343806358: 형제 계획이 (다)로 둔 항목을 (가)로 그 형제에 넘겼다.
+        rep = self.write(body=REVIEW_BODY.replace("13. (가)는 지목한 형제의 계획 대조표에서 그 항목이 닫음인지 본다 — 범위 밖으로 둔 것이면 떠넘김이라 거부한다.\n", ""))
+        self.assertTrue(any("(가) 형제" in e for e in rep.errors))
 
     def test_review_checks_definition_slice_size(self):
         rep = self.write(body=REVIEW_BODY.replace("12. (다)는 인용만이 아니라 정의가 정한 크기·예산을 계획이 실제로 채웠는지 실측한다.\n", ""))
