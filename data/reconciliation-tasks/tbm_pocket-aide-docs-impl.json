@@ -10953,7 +10953,63 @@
       "reason": "조치 필요(action_required) — 이번 창이 만든 새 어긋남 2건이 남아 있고 그 gap 을 맡은 열린 형제 task 가 없다.\n\n[근거] 창 eadc0ba..e070a23(#397·#398·#399·#400·#401 5커밋)에서 to-be(9cff5278…)·as-is(android:098c53ff…·backend:535d0a68…)가 모두 바뀌었다. ① #397(f0fc444)이 android ui/RootTab.kt:35-36 의 BOTTOM_TABS 를 Affirmations·Chat·Approval·Sessions·More, MORE_TABS 를 PrMonitor·Scratchpad·Personal·Work·Routines·Notifications 로 바꿔 채팅을 하단 둘째 칸으로 올리고 PR 모니터를 「더 보기」 첫 칸으로 내렸다 — design-system/tokens.md:300(§7 하단 노출 2026-10-23 개정), engineering/android-app.md:19, product/test-session-platform.md:49(시나리오 1), journeys/JRN-approval-push-to-decision/index.html 탭바(다짐·PR 모니터·승인·세션·더 보기)와 어긋난다. ② #399(4a92a42)가 approvals/ApprovalActionReceiver.kt:37-41 을 바꿔 결정 결과가 Decided 면 알림을 cancel 하고 결과 안내를 띄우지 않는다 — product/prd-approval-gate.md:117(AC11 「액션 처리 결과는 알림 교체(또는 로컬 알림)로 사용자에게 알린다 — 성공 시 결과」)·product/test-approval-gate.md 시나리오 14(1단계 「결과가 알림으로 안내된다」·구현 상태 「같은 알림을 결과로 교체한다」)와 어긋난다.\n\n[적용 기준] definition drift 판정 기준 3(구현 ↔ 문서 불일치)·4(문서 없는 구현)·to-be 목표 2(UI 가 목업·여정·디자인 시스템과 일치). ① 의 새 하단 배치와 ② 의 결과 알림 삭제는 제품 SSOT 에 기술이 없고, 두 개 모두 이번 창 커밋이 처음 만든 사실이다.\n\n[열린 형제] 같은 모델 파일의 열린 형제는 rct_20261104-0007(planned·plan 비어 있음·PRD-1 채팅 안드로이드), rct_20261105-0001(action_required·미구현 AC·AC 미귀속 여정 의무), rct_20261106-0001(action_required·tracker 집계 불일치)이며 ①② 는 어느 쪽의 보유 범위에도 없다. 잔여 미구현 AC·여정 의무와 tracker 집계 불일치는 위 형제들이 이미 맡고 있어 이 task 는 ①② 만 새로 판정한다.\n\n[반대 방향 근거] #398(로그인 슬롯 소진 안내)·#400(일반 알림 「읽음」 버튼)·#401(approval-gated 타입 제거)는 PRD·테스트 문서를 구현과 같은 PR 에서 함께 고쳐 AC·시나리오 수를 바꾸지 않아 새 어긋남이 아니다. 다만 「결과 알림을 없앤 것은 의도된 동작 변경」이라는 설명은 문서화된 사용자 결정이 없어 확인되지 않았다.",
       "assessedAt": "2026-11-09T10:26:00Z"
     },
-    "updatedAt": "2026-12-10T02:06:56Z"
+    "updatedAt": "2026-12-10T02:06:56Z",
+    "attempts": [
+      {
+        "plan": {
+          "summary": "**[접근과 그 이유]**\n\n감지가 남긴 새 어긋남 2건(① 하단 탭 배치 ② 승인 알림 액션 결과 안내)의 공통점은 **구현이 이미 머지된 제품 결정을 담고 있는데 문서가 그 결정을 따라가지 못한 것**이다. 그래서 definition 「충돌 시 기본 방향」의 기본(코드를 문서에 맞춘다)이 아니라 「**의도된 동작 변경이면 문서를 코드에 맞춘다**」 쪽으로 두 건 모두 정리한다.\n\n- ① `#397`(2026-11-08 머지·봇 PR)이 하단 둘째 슬롯을 채팅으로 바꿨고, **PR #438**(2026-12-03 머지)이 「#397은 의도된 변경」이라 판정해 `docs/design-system/tokens.md` §7 「하단 노출 개정 (2026-11-09)」·12개 화면 목업·여정 mockup `docs/journeys/JRN-approval-push-to-decision` 을 이미 구현에 맞췄다. 되돌리려던 PR #434(목업 SSOT 쪽)는 #434 코멘트 「#397은 의도된 변경 — 목업을 구현에 맞추는 PR #438로 대체」로 닫혔다. → **구현·목업·토큰은 이미 맞고, 아직 옛 배치를 말하는 문서 2곳만 남았다.**\n- ② `#399`(2026-11-09 머지)는 **저장소 소유자(`dlddu`)가 직접 쓴 PR** 이고 본문에 변경을 의도된 동작으로 서술한다: 「**알림에서 승인·거절 후 알림 제거** — 서버가 결정을 기록하면 \"승인됨 — …\" 알림으로 바꾸지 않고 알림을 지운다. 이미 처리됨·만료·네트워크 실패처럼 결정이 반영되지 않은 경우는 지금처럼 결과 알림을 남긴다.」 같은 방향의 선례가 이미 문서에 있다 — `docs/product/prd-approval-gate.md` AC21(2026-11-12 신설): 「결과를 같은 알림 자리에 보인다(**Android 는 성공하면 알림을 지운다**)」. → **코드를 되돌리는 것이 아니라 AC11·시나리오 14 가 이 동작을 말하게 한다.** iOS 는 #399 에서 바꾸지 않았으므로 결과 문구로 교체한다는 사실을 함께 적는다.\n\n**[이번 시도의 범위와 완료 기준]**\n\n대상 레포 `dlddu/pocket-aide` PR https://github.com/dlddu/pocket-aide/pull/471 (브랜치 `reconcile/rct_20261109-0001`, base `main`). 변경 파일 4개 — `docs/engineering/android-app.md` · `docs/product/test-session-platform.md` · `docs/product/prd-approval-gate.md` · `docs/product/test-approval-gate.md` (+6/-6). .kt 변경 0건(구현은 이미 SSOT 에 맞게 머지되어 있다).\n\n완료 기준(머지·반영 **이후**에 참이 될 것):\n① PR #471 이 main 에 착지하면, main 기준으로 `docs/engineering/android-app.md` 의 탭 구성과 `docs/product/test-session-platform.md` 시나리오 1 이 `android/app/src/main/java/com/dlddu/pocketaide/ui/RootTab.kt` 의 `BOTTOM_TABS = listOf(Affirmations, Chat, Approval, Sessions, More)` · `MORE_TABS = listOf(PrMonitor, Scratchpad, Personal, Work, Routines, Notifications, CommitStatus)` 와 같다(하단 5칸 = 다짐·채팅·승인·세션·더 보기 · 「더 보기」 7칸 = PR 모니터·임시공간·개인·회사·루틴·알림 기록·커밋 상태).\n② 같은 main 기준으로 `docs/product/prd-approval-gate.md` AC11 과 `docs/product/test-approval-gate.md` 시나리오 14 가 `android/app/src/main/java/com/dlddu/pocketaide/approvals/ApprovalActionReceiver.kt` 의 `Decided` 분기(결정이 기록되면 알림 cancel)와 같은 동작을 말한다 — Android 는 성공하면 알림을 지우고 409·만료·네트워크 실패는 결과 알림을 남긴다.\n③ PR 전체(base..head)의 변경 파일은 위 4개뿐(+6/-6)이고 `git diff --check` 출력이 없다.\n④ PR head 의 `ci-success` check 가 success 다. **이 PR 은 MA6 접촉(제품 문서 3파일)이라 `review/manual-approval` status 를 사람이 붙여야 머지된다** — 머지 단계는 사람이 수동 status 를 붙인 뒤에 한다.\n\n범위 밖 항목(미구현 AC·AC 미귀속 여정 의무·tracker 집계 불일치·`prd-ai-chat.md` 의 낡은 탭 위치 참조)은 이 완료 기준이 요구하지 않는다.\n\n**[riskLevel] low 의 근거**\n문서 4줄만 바꾸는 변경이다 — 제품 동작·API 계약·데이터 모델·의존성에 손대지 않는다. 되돌림이 `git revert` 한 번으로 끝나고(문서 서술만), PR 이 머지되면 되돌릴 대상이 사라진다. 다만 MA6(제품 문서)이 걸리므로 **사람 승인이 없이는 머지되지 않는다** — 그만큼 사람의 판단이 필요한 변경이다.\n\n**[gap 대조표]**\n\n| 항목 | 출처 | 처리 | 근거 |\n|---|---|---|---|\n| ① `#397` 탭 교체로 구현 하단 탭 바가 다짐·채팅·승인·세션·더 보기(PR 모니터는 더 보기 첫 칸)가 되어 `tokens.md` §7·`engineering/android-app.md`·`test-session-platform.md` 시나리오 1·`JRN-approval-push-to-decision` 탭바의 하단 노출과 어긋난다 | `stateSummary.gap` ① · `assessment.reason` ① | 닫음 — steps[].seq 2, 3, 5 | `docs/design-system/tokens.md` §7 「**하단 노출 개정 (2026-11-09, PR #397 「Android/iOS 채팅과 PR 모니터 탭 위치 교환」)**」 은 PR #438 로 이미 구현과 맞고, 여정 mockup `docs/journeys/JRN-approval-push-to-decision/index.html` 의 `nav.tabbar` 5칸도 다짐·채팅·승인·세션·더 보기다. 남은 두 곳은 `docs/engineering/android-app.md:19`(하단 둘째 칸 PR 모니터·「더 보기」 첫 항목 채팅·「더 보기」 6칸 — 커밋 상태 누락)과 `docs/product/test-session-platform.md` 시나리오 1(기대 결과 1단계 「「채팅」은 하단 탭 바가 아니라 「더 보기」 안에 있다」·구현 상태가 옛 배치)이다 — PR #438 본문 「낡은 탭 순서 참조」 절이 이 두 곳을 「엔지니어링 문서 갱신 쪽에서 … 고치는 것이 맞다고 판단했다」로 넘겼다 |\n| ② `#399` 가 승인 알림 액션의 결정 성공 시 알림을 지워 `PRD-12` AC11·`test-approval-gate.md` 시나리오 14 가 요구하는 결과 알림 안내가 사라졌다 | `stateSummary.gap` ② · `assessment.reason` ② | 닫음 — steps[].seq 4, 6 | PR #399 본문(저장소 소유자 `dlddu` 작성): 「**알림에서 승인·거절 후 알림 제거** — 서버가 결정을 기록하면 \"승인됨 — …\" 알림으로 바꾸지 않고 알림을 지운다. 이미 처리됨·만료·네트워크 실패처럼 결정이 반영되지 않은 경우는 지금처럼 결과 알림을 남긴다.」 — definition 「충돌 시 기본 방향」의 「**의도된 동작 변경이면 문서(PRD/AC/테스트/여정/목업 등 + tracker)를 갱신해 코드에 맞춘다**」 적용. 같은 동작의 선례: `docs/product/prd-approval-gate.md` AC21 「결과를 같은 알림 자리에 보인다(**Android 는 성공하면 알림을 지운다**)」. 대상 레포 `android/app/src/main/java/com/dlddu/pocketaide/approvals/ApprovalActionReceiver.kt` 의 `Decided` 분기와 `docs/product/prd-approval-gate.md` AC11 · `docs/product/test-approval-gate.md` 시나리오 14 를 갱신한다 |\n| 미구현 AC — PRD-1 AC1·AC4(안드로이드 채팅) | `stateSummary.gap` ③ · `assessment.reason` 「[열린 형제]」 | 범위 밖 (가) — 다른 주체가 이미 맡음 | 같은 모델의 열린 형제 task `rct_20261104-0007`(status `planned`, PR https://github.com/dlddu/pocket-aide/pull/390) 의 계획 대조표가 PRD-1 AC1·AC4 안드로이드 채팅을 「닫음」으로 잡고 있다 |\n| 미구현 AC — PRD-8 AC1·AC3(위젯 메일 영역) | `stateSummary.gap` ③ | 범위 밖 (가) — 다른 주체가 이미 맡음 | 같은 모델의 열린 형제 task `rct_20261105-0001`(status `planned`, PR https://github.com/dlddu/pocket-aide/pull/422) 의 계획 대조표가 PRD-8 AC3·AC1 을 「닫음」으로 잡고 있다 |\n| 미구현 AC — 음성 축 15개(PRD-1 AC2·AC3·AC5·PRD-4 AC1·AC2·PRD-6 6·PRD-7 6)·PRD-9 13개 | `stateSummary.gap` ③ · `assessment.reason` 「[열린 형제]」 | 범위 밖 (마) — 계획 단계의 분할 | **남은 몫**: 미구현 AC 28개(음성 15 + PRD-9 13) · **이어받는 주체: 감지 단계** — 이 task 가 닫힌 뒤 감지가 현재 상태를 정의 전체에 비춰 다시 판정해 남은 gap 을 새 task 로 잇는다. 이번 조각은 ①·②(문서↔구현 어긋남)만 가져갔다. 근거: 음성 축은 `docs/engineering/keyboard-voice-input.md` §3 「STT 엔진(PRD-7) | 구현 전(모델 미채택)」로 사람 결정(모델 채택)이 선행하고, PRD-9 13 AC 는 이번 창과 무관한 축이다 |\n| AC 미귀속 여정 의무 — JRN-keyboard-writing-assist 5단계 | `stateSummary.gap` ③ | 범위 밖 (마) — 계획 단계의 분할 | **남은 몫**: 여정 1건 5단계 · **이어받는 주체: 감지 단계** — 위와 같은 경로로 새 task 로 잇는다. 이번 조각은 ①·②만 가져갔다 |\n| tracker 집계 불일치(`docs/product/doc-tracker/2026-11.md` 집계) | `stateSummary.gap` ③ | 범위 밖 (가) — 다른 주체가 이미 맡음 | 같은 모델의 열린 형제 task `rct_20261106-0001`(status `planned`, PR https://github.com/dlddu/pocket-aide/pull/431) 의 계획 대조표가 tracker 집계 자리들을 「닫음」으로 잡고 있다 |\n| `docs/product/prd-ai-chat.md:10` 「탭 6개 중 첫 번째 탭」 — 낡은 채팅 탭 위치 참조 | PR #438 본문 「**낡은 탭 순서 참조 — `docs/` 전체 검색 결과**」 (감지 gap 목록에는 없음) | 범위 밖 (마) — 계획 단계의 분할 | **남은 몫**: 1행(`prd-ai-chat.md:10`) · **이어받는 주체: 감지 단계**. 이번 조각은 감지 gap ① 이 지목한 4개 위치 중 아직 어긋난 2곳만 가져갔다. 같은 파일을 건드리는 열린 브랜치 15건이 있어 이 PR 과 함께 고치면 병합 충돌 위험이 있다 |",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "PR head(base..head) 확인 — https://github.com/dlddu/pocket-aide/pull/471 의 head 커밋과 변경 파일 목록·diff 통계를 확인한다.",
+              "expectedOutcome": "`git diff --stat origin/main...HEAD` → `docs/engineering/android-app.md | 2 +-` · `docs/product/prd-approval-gate.md | 2 +-` · `docs/product/test-approval-gate.md | 4 ++--` · `docs/product/test-session-platform.md | 4 ++--` · `4 files changed, 6 insertions(+), 6 deletions(-)`"
+            },
+            {
+              "seq": 2,
+              "action": "`docs/engineering/android-app.md` 의 탭 구성 문장이 `tokens.md` §7 「하단 노출 개정 (2026-11-09)」과 같은가 확인한다.",
+              "expectedOutcome": "`grep -n '탭 구성' docs/engineering/android-app.md` → 하단 노출(다짐 · 채팅 · 승인 · 세션 · 더 보기)·「더 보기」 안 순서(PR 모니터 · 임시공간 · 개인 · 회사 · 루틴 · 알림 기록 · 커밋 상태)"
+            },
+            {
+              "seq": 3,
+              "action": "`docs/product/test-session-platform.md` 시나리오 1 의 기대 결과 1단계와 구현 상태가 구현과 같은가 확인한다.",
+              "expectedOutcome": "`grep -n '「채팅」은 하단 탭 바 둘째 칸에 있고 「PR 모니터」는 「더 보기」 안에 있다' docs/product/test-session-platform.md` → 1줄 매치. 구현 상태에 `ui/RootTab.kt` 와 하단 5칸(다짐·채팅·승인·세션·더 보기)이 적혀 있다"
+            },
+            {
+              "seq": 4,
+              "action": "`docs/product/prd-approval-gate.md` AC11 과 `docs/product/test-approval-gate.md` 시나리오 14 가 Android 의 알림 제거 동작을 말하는지 확인한다.",
+              "expectedOutcome": "AC11 에 「(Android 는 성공하면 알림을 지운다 — 2026-11-09 #399)」가 있고, 시나리오 14 기대 결과 1단계에 「Android 는 결정이 서버에 기록되면 알림을 지운다(2026-11-09 #399)」가 있으며, 구현 상태에 「**안드로이드는 결정이 서버에 기록되면 알림을 지운다**」가 있다"
+            },
+            {
+              "seq": 5,
+              "action": "문서↔구현 대조 — 구현의 탭 배열과 문서 서술이 같은지 세 군데를 대조한다.",
+              "expectedOutcome": "`grep -n 'BOTTOM_TABS\\|MORE_TABS' android/app/src/main/java/com/dlddu/pocketaide/ui/RootTab.kt` → `BOTTOM_TABS = listOf(Affirmations, Chat, Approval, Sessions, More)` · `MORE_TABS = listOf(PrMonitor, Scratchpad, Personal, Work, Routines, Notifications, CommitStatus)` — `tokens.md` §7 「하단 노출 개정 (2026-11-09)」·`android-app.md`·`test-session-platform.md` 의 하단 5칸/「더 보기」 7칸 서술과 모두 일치"
+            },
+            {
+              "seq": 6,
+              "action": "구현↔AC 대조 — 승인 알림 액션의 결정 성공 분기가 AC11·시나리오 14 의 Android 서술과 같은지 확인한다.",
+              "expectedOutcome": "`grep -n -A3 'if (result.getOrNull() is ApprovalDecisionOutcome.Decided)' android/app/src/main/java/com/dlddu/pocketaide/approvals/ApprovalActionReceiver.kt` → `NotificationManagerCompat.from(app).cancel(notificationId)` (성공 시 알림 제거) — AC11·시나리오 14 의 Android 서술과 일치"
+            },
+            {
+              "seq": 7,
+              "action": "검증 명령을 PR head 에서 실행하고 CI 를 확인한다.",
+              "expectedOutcome": "`git diff --check origin/main...HEAD` → 출력 없음. `git diff --name-only origin/main...HEAD | python3 scripts/review-policy/judge.py --policy docs/review-policy.md` → `MA6 docs/product/prd-approval-gate.md` · `MA6 docs/product/test-approval-gate.md` · `MA6 docs/product/test-session-platform.md`, 종료 코드 1(사람 승인 대상). CI `ci-success` = success"
+            },
+            {
+              "seq": 8,
+              "action": "사람(`dlddu`)이 PR head 에 `review/manual-approval` = success 를 붙인 뒤 머지한다(MA6 접촉이라 필수).",
+              "expectedOutcome": "`gh pr merge 471 --repo dlddu/pocket-aide --squash` → 머지 커밋이 main 에 생기고 PR state 가 MERGED"
+            },
+            {
+              "seq": 9,
+              "action": "머지 후 완료 기준을 main 에서 다시 실행한다.",
+              "expectedOutcome": "main 기준으로 `grep -n 'BOTTOM_TABS' android/app/src/main/java/com/dlddu/pocketaide/ui/RootTab.kt` → `listOf(Affirmations, Chat, Approval, Sessions, More)` 이고, `grep -c 'Android 는 성공하면 알림을 지운다' docs/product/prd-approval-gate.md` → 1, `grep -c '「채팅」은 하단 탭 바 둘째 칸에' docs/product/test-session-platform.md` → 1"
+            }
+          ],
+          "plannedAt": "2026-12-10T03:20:00Z"
+        }
+      }
+    ]
   },
   {
     "id": "rct_20261112-0001",
