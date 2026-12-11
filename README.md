@@ -165,6 +165,8 @@ unfinished`)로 돌린다. 시각이 지나면 다음 감지 실행이 「재확
   (`release_unfinished_plan_claim.py`)이 원격에서 다시 읽어 여전히 `planning`일 때만 status를 점유 전 값(`from_status`)으로
   되돌린다 — 점유가 status·updatedAt만 바꾸므로 그 둘만 되돌리고, 커밋은 `plan(<tbm>/<rct>): release unfinished claim`.
   결과 점검의 실패는 그대로 남아 실행은 실패로 드러난다.
+  이어 돌리기는 최대 3번(시간 예산 안에서)이다 — 「도구 호출이 글자로 나감」이 한 실행에서 1·2차 연달아 난 일
+  (run 48887106136)이 있어 한 번으로는 모자랐다. 시도별 기록은 `transcript-attempt<N>.jsonl`로 남는다.
   대상 레포 PR의 내용(계획과 diff가 맞는지, 관련 없는 변경이 섞였는지)은 리뷰 단계가 본다.
 - **서버 OIDC 규칙**: `reconciler-work-planner.yml` 규칙에 `github_app_installation_token`(대상 레포 contents·pull_requests
   쓰기, plugin-marketplace 읽기)이 있어야 하고 `resource_list`·`resource_get`·`api_resources`·`ping`을 권장한다.
