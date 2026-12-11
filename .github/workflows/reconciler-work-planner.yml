@@ -200,6 +200,7 @@ jobs:
           MODEL_ID: ${{ steps.claim.outputs.model_id }}
           FROM_STATUS: ${{ steps.claim.outputs.from_status }}
           CLAIM_COMMIT: ${{ steps.claim.outputs.claim_commit }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           test "$(git -C ws/reconciler rev-parse HEAD)" = "$CLAIM_COMMIT"
           echo "base=$CLAIM_COMMIT" >> "$GITHUB_OUTPUT"
@@ -216,8 +217,9 @@ jobs:
                 --diagnostics-dir "$OUT/logs/diagnostics")
           [ -n "$MODEL" ] && base_args+=(--model "$MODEL")
           [ -n "$EFFORT" ] && [ "$EFFORT" != none ] && base_args+=(--effort "$EFFORT")
-          # 재시도는 한 번, mcode가 재시도 가능한 오류(마지막 exec.completed의 error.retryable — 예: 제공자 upstream
-          # 오류)로 끝났을 때만 한다. 그 밖의 실패는 그대로 결과 점검으로 넘긴다.
+          # 재시도는 한 번, ① mcode가 재시도 가능한 오류(마지막 exec.completed의 error.retryable — 예: 제공자 upstream
+          # 오류)로 끝났거나 ② 정상 종료했는데 점유한 task가 아직 planning(계획 0건)일 때만 한다. 그 밖의 실패는 그대로
+          # 결과 점검으로 넘긴다.
           # 재시도는 새로 시작하지 않고 1차 세션을 이어간다(--session) — 1차가 해 둔 조사·커밋·PR은 맥락에 남고,
           # 재시도 프롬프트가 현재 상태부터 다시 확인시켜 끝난 단계를 반복하지 않게 한다.
           # 시간: 1·2차를 합친 mcode 시간이 MCODE_BUDGET_SECONDS(기존 --timeout 70m)를 넘지 않게 2차의 --timeout을
@@ -238,33 +240,24 @@ jobs:
             set -e
             remain=$(( remain - ($(date +%s) - started) ))
             tail -n 5 "$OUT/logs/stderr.log" || true
-            [ "$code" -eq 0 ] && break
             [ "$attempt" -eq 1 ] || break
-            read -r verdict session_id < <(python3 - "$OUT/logs/transcript.jsonl" <<'PY' 2>/dev/null || echo "unknown -"
-          import json, sys
-          rows = []
-          for line in open(sys.argv[1], encoding="utf-8"):
-              try:
-                  rows.append(json.loads(line))
-              except ValueError:
-                  pass
-          done = [r.get("result") or {} for r in rows if r.get("type") == "exec.completed"]
-          sid = (done[-1].get("sessionId") if done else None) or next((r["sessionId"] for r in reversed(rows) if r.get("sessionId")), None)
-          if not (done and (done[-1].get("error") or {}).get("retryable")):
-              print("not-retryable", sid or "-")
-          elif not sid:
-              print("no-session -")
-          else:
-              print("retryable", sid)
-          PY
-            )
-            if [ "$verdict" != retryable ]; then
+            # 정상 종료여도 점유한 task가 원격에서 아직 planning이면(계획 0건 — 모델이 도구 호출을 글자로 내놓아
+            # 턴이 「성공」으로 끝난 경우 등) 같은 세션을 한 번 이어 돌린다(planner_retry_verdict.py).
+            remote_status=$(git -C ws/reconciler fetch --quiet origin "$DEFAULT_BRANCH" 2>/dev/null \
+              && git -C ws/reconciler show "origin/$DEFAULT_BRANCH:data/reconciliation-tasks/$MODEL_ID.json" 2>/dev/null \
+              | python3 -c 'import json,os,sys; print(next((t.get("status","") for t in json.load(sys.stdin) if t.get("id")==os.environ["TASK_ID"]),""))' \
+              || true)
+            read -r verdict session_id < <(python3 harness/.github/scripts/planner_retry_verdict.py \
+              --transcript "$OUT/logs/transcript.jsonl" --exit-code "$code" --remote-status "$remote_status" \
+              2>>"$OUT/logs/retry-verdict.log" || echo "unknown -")
+            [ "$code" -eq 0 ] && [ "$verdict" != stalled ] && break
+            if [ "$verdict" != retryable ] && [ "$verdict" != stalled ]; then
               echo "재시도 안 함 — 판정: $verdict"; break
             fi
             if [ "$remain" -lt "$MIN_RESUME_SECONDS" ]; then
               echo "재시도 안 함 — 남은 mcode 예산 ${remain}s(< ${MIN_RESUME_SECONDS}s)"; break
             fi
-            echo "::warning::mcode가 재시도 가능한 오류로 끝남 — 세션 $session_id 를 이어서 한 번 다시 돌린다(남은 예산 ${remain}s)"
+            echo "::warning::mcode 1차가 $verdict($(tail -n 1 "$OUT/logs/retry-verdict.log" 2>/dev/null)) — 세션 $session_id 를 이어서 한 번 다시 돌린다(남은 예산 ${remain}s)"
             mv "$OUT/logs/transcript.jsonl" "$OUT/logs/transcript-attempt1.jsonl"
             mv "$OUT/logs/stderr.log" "$OUT/logs/stderr-attempt1.log"
             [ -d "$OUT/logs/diagnostics" ] && mv "$OUT/logs/diagnostics" "$OUT/logs/diagnostics-attempt1"
@@ -295,6 +288,21 @@ jobs:
           set -e
           git -C ws/reconciler format-patch --stdout "origin/$DEFAULT_BRANCH..HEAD" > "$OUT/commits.patch" || true
           exit $code
+
+      # 점유한 뒤 계획 없이 끝났으면(mcode 타임아웃·오류, 재시도 뒤에도 계획 0건, 플러그인 준비 실패, 취소) task가
+      # planning — 아무도 풀 수 없는 lock — 으로 남는다. 원격에서 다시 읽어 그 경우에만 점유 전 status로 되돌려
+      # 다음 계획 실행이 다시 집게 한다. 계획이 기록됐으면 아무것도 하지 않는다.
+      - name: Release unfinished claim
+        if: always() && steps.claim.outputs.claimed == 'true'
+        env:
+          TASK_ID: ${{ steps.claim.outputs.task_id }}
+          MODEL_ID: ${{ steps.claim.outputs.model_id }}
+          FROM_STATUS: ${{ steps.claim.outputs.from_status }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 harness/.github/scripts/release_unfinished_plan_claim.py --repo ws/reconciler --branch "$DEFAULT_BRANCH" \
+            --model-id "$MODEL_ID" --task-id "$TASK_ID" --from-status "$FROM_STATUS" \
+            --summary-file "$OUT/logs/release.md"
 
       - name: Summary
         if: always()

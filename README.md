@@ -159,6 +159,12 @@ unfinished`)로 돌린다. 시각이 지나면 다음 감지 실행이 「재확
   건드리지 않는다. 대상 레포 PR은 머지하지 않는다(실행 단계 몫).
 - **결과 점검**: 점유 커밋 이후 그 task 파일만 바뀌었는지, 보존 필드·이전 attempts, 스키마, 종료 상태를 본다.
   `planning`으로 끝나면(풀 수 없는 lock) 오류로 실패한다. 시도 없이 `from_status`로 lock을 푼 것은 계약상 허용이라 경고다.
+- **멈춘 실행의 재개와 점유 해제(2026-12-11)**: mcode가 정상 종료했는데 점유한 task가 원격에서 아직 `planning`이면(계획 0건 —
+  모델이 도구 호출을 글자로 내놓아 실행기가 그것을 최종 답으로 받은 경우 등, run 48510004306) 재시도 가능한 오류와 같이 같은 세션을
+  한 번 이어 돌린다(`planner_retry_verdict.py`). 그래도 계획 없이 끝나면 `Release unfinished claim` 스텝
+  (`release_unfinished_plan_claim.py`)이 원격에서 다시 읽어 여전히 `planning`일 때만 status를 점유 전 값(`from_status`)으로
+  되돌린다 — 점유가 status·updatedAt만 바꾸므로 그 둘만 되돌리고, 커밋은 `plan(<tbm>/<rct>): release unfinished claim`.
+  결과 점검의 실패는 그대로 남아 실행은 실패로 드러난다.
   대상 레포 PR의 내용(계획과 diff가 맞는지, 관련 없는 변경이 섞였는지)은 리뷰 단계가 본다.
 - **서버 OIDC 규칙**: `reconciler-work-planner.yml` 규칙에 `github_app_installation_token`(대상 레포 contents·pull_requests
   쓰기, plugin-marketplace 읽기)이 있어야 하고 `resource_list`·`resource_get`·`api_resources`·`ping`을 권장한다.
