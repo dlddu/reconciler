@@ -20,7 +20,9 @@ import sys
 from pathlib import Path
 
 PATTERNS = [
-    ("github-token", re.compile(r"\bgh[spuor]_[A-Za-z0-9_]{20,}")),
+    # 설치 토큰은 2026-12부터 `ghs_<숫자>_<JWT>`처럼 `.`으로 이어진 조각을 갖는다 — 첫 `.`에서 끊으면
+    # payload·서명이 남아 토큰을 되살릴 수 있다(run 48808299238). 이어진 조각까지 통째로 가린다.
+    ("github-token", re.compile(r"\bgh[spuor]_[A-Za-z0-9_\-]{20,}(?:\.[A-Za-z0-9_\-]+)*")),
     ("github-pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}")),
     ("minimax-key", re.compile(r"\bsk-(?:cp|api)-[A-Za-z0-9_\-]{16,}")),
     ("anthropic-key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}")),

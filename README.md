@@ -638,3 +638,8 @@ claude를 띄울지 정하는 읽기 전용 게이트일 뿐 점유 커밋을 �
 - 스케줄은 없다(`workflow_dispatch`만). 로컬 타이머·MiniMax 감지와 동시에 돌아도 점유 compare-and-set이 경쟁을 막는다.
 - 공용 스크립트(`mcp_oidc_proxy.py`·`mcp_call.py`·`redact_secrets.py`)는 MiniMax 워크플로와 함께 쓴다 — 고치면 양쪽 동작을 함께 확인할 것.
   Claude 전용은 `claude_transcript.py`(stream-json 기록 요약·검사)와 `.github/actions/{homelab-mcp,run-claude-skill}`.
+
+**토큰은 줄 끝까지 통째로(2026-12-12)**: GitHub App 설치 토큰이 `ghs_<숫자>_<헤더>.<payload>.<서명>` 형식으로 바뀌어 `.`이 들어간다.
+계획 run 48808299238은 토큰을 `/GITHUB_TOKEN=([A-Za-z0-9_\-]+)/`로 잘라 첫 `.`에서 끊긴 토큰으로 push하다 실패했다 — 공개 레포라
+clone·조회는 토큰 없이 성공해 원인이 가려졌다. 계획 브리프는 토큰을 줄 끝까지 통째로 쓰고 쓰기 호출로 확인하라고 적고, 검증기가 그 문장을
+확인한다. 같은 이유로 `redact_secrets.py`의 GitHub 토큰 패턴도 첫 `.`에서 끊겨 payload·서명이 아티팩트에 남았다 — 이어진 조각까지 가린다.

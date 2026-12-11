@@ -147,6 +147,7 @@ PLANNER_BODY = """
 15. (다)는 정의 슬라이스 규칙을 크기·순서까지 그대로 따른다 — 예산만큼 채워 가져간다.
 16. 이번 트리거가 만든 차이만이라는 것은 범위를 줄이는 사유가 아니다.
 17. (가)는 형제가 그 항목을 실제로 맡을 때만 쓴다 — 형제 계획이 있으면 그 계획이 그 항목을 닫음으로 잡아야 한다.
+18. 토큰은 응답의 GITHUB_TOKEN= 뒤부터 줄 끝까지 통째로 쓴다 — 문자 집합으로 자르지 않는다.
 """
 
 
@@ -210,6 +211,10 @@ class PlannerProfileTest(unittest.TestCase):
         # 0.18.0 생성본 267행 예시 — 정의 지정 의무를 (마)로.
         rep = self.check(PLANNER_BODY + "\n| 정의가 이 task에 맡긴 의무 | 정의 「개정 메모」 절 | 범위 밖 (마) — 이어받는 주체: 감지 단계 | 원문 인용 |\n")
         self.assertTrue(any("(마)로 미루는 예시" in e for e in rep.errors))
+
+    def test_token_taken_whole(self):
+        rep = self.check(PLANNER_BODY.replace("18. 토큰은 응답의 GITHUB_TOKEN= 뒤부터 줄 끝까지 통째로 쓴다 — 문자 집합으로 자르지 않는다.\n", ""))
+        self.assertTrue(any("토큰은 줄 끝까지" in e for e in rep.errors))
 
     def test_ga_requires_sibling_to_hold_item(self):
         rep = self.check(PLANNER_BODY.replace("17. (가)는 형제가 그 항목을 실제로 맡을 때만 쓴다 — 형제 계획이 있으면 그 계획이 그 항목을 닫음으로 잡아야 한다.\n", ""))

@@ -14,6 +14,10 @@ import redact_secrets as rs  # noqa: E402
 
 GH = "ghs_" + "A1b2C3d4" * 5
 KEY = "sk-cp-" + "x9Y8z7W6" * 3
+# 2026-12 설치 토큰 형식: ghs_<숫자>_<JWT 헤더>.<payload>.<서명> (run 48808299238)
+GH_DOTTED = ("ghs_3728583_eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9"
+             ".eyJhdWQiOiJhdXRobmQiLCJjdHgiOiJ5UzBxYWVYbTRSeFZ5" + "V1BJdXc3N2RaUmRabXJk" * 6
+             + ".XKdL8ugX9XoOF-YFEk3iur005HoFRzP4go4zT0MddHiS29Uz9q_s5SPwd8hrFkFDYrxt34IlFl7rrefEygNWiA")
 
 
 class RedactTest(unittest.TestCase):
@@ -60,6 +64,25 @@ class RedactTest(unittest.TestCase):
         self.assertIn("<redacted:anthropic-key>", text)
         self.assertIn("<redacted:glm-key>", text)
         self.assertIn(sha, text)
+
+    def test_dotted_installation_token_is_redacted_whole(self):
+        text = f"# Permissions: contents=write\nGITHUB_TOKEN={GH_DOTTED}\nnext line"
+        out, n = rs.redact_text(text, [])
+        self.assertEqual(n, 1)
+        self.assertEqual(out, "# Permissions: contents=write\nGITHUB_TOKEN=<redacted:github-token>\nnext line")
+        for part in GH_DOTTED.split(".")[1:]:
+            self.assertNotIn(part, out)
+
+    def test_dotted_token_inside_json_and_shell_quotes(self):
+        text = json.dumps({"cmd": f"printf '%s' '{GH_DOTTED}' > /tmp/t", "url": f"https://x-access-token:{GH_DOTTED}@github.com"})
+        out, _ = rs.redact_text(text, [])
+        self.assertNotIn("XKdL8ugX9XoOF", out)
+        self.assertNotIn("eyJhdWQiOiJhdXRobmQi", out)
+        json.loads(out)
+
+    def test_sentence_ending_period_is_kept(self):
+        out, _ = rs.redact_text(f"token {GH}. Next sentence.", [])
+        self.assertEqual(out, "token <redacted:github-token>. Next sentence.")
 
     def test_binary_and_clean_files_untouched(self):
         (self.root / "b.bin").write_bytes(b"\0\1" + GH.encode())
