@@ -5547,7 +5547,48 @@
       "reason": "판정: action_required — definition의 정합 상태에 미달한 gap이 남아 있고 그 gap을 맡은 열린 형제 task가 없다.\n\n근거: stateSummary에 적은 그대로 — 게이트 `scripts/check_comment_policy.py`는 rc=0(R1~R6 위반 없음)이지만 L·D·E 전 표면 판정 완료가 0줄/0행(L 미판정 7,503줄/210행 · D 168줄/4행 · E 130줄/44행)이고 원장 258행의 판정 칸은 전부 `—`다. `passes/` 18개 중 최신이 2026-09-14 — 「유지는 기록으로 끝난다」가 성립하지 않는다. 변화 창(#243 `aeba460`, 기준선 #242 이후 1커밋)의 산물은 신규 L 행 1건(`archive/agent_checkpointer_test.go` 4줄)과 기존 9행 재측정(+21줄)이고 새로 생긴 판정 완료는 0이다.\n\n적용 기준: definition 「정합 상태 = 필요 사유를 댈 수 없는 주석이 없음」·「사유를 한 문장으로 댈 수 없으면 지운다」·「유지는 기록으로 끝난다」, 판정 슬라이스 400줄 예산.\n\n형제 확인(같은 모델 파일 62건 중 15건이 열림 — rct_20261104-0003(approved, attempts 1), action_required 14건, 이 task): 계획·PR이 있는 열린 형제는 rct_20261104-0003뿐이고 그 PR #201은 minimax-code·k3s_mcp_proxy 코드 19파일 398줄·원장 L 13행 `완료`·신규 패스 파일이다. 이번 창과 PR #201의 코드 파일 교집합은 `internal/service/minimax_code_test.go` 1건뿐(#243는 이 파일의 함수 시그니처만 바꿔 주석 불변 — 원장 행 12줄 `fc35ce0cf318` 유지)이고 auto_archive·session·adapter 계열 10파일과 겹치지 않는다. 열린 PR 10건 중 판정 칸을 `완료`로 바꾸는 PR은 #201뿐이다. action_required 14건은 attempts 0(계획·PR 없음)이라 남은 미판정 7,503줄과 D·E 298줄/48행을 맡는 열린 형제는 없다.\n\n자동 해소 유예(recheckAfter) 해당 없음 — #243은 이미 main에 머지됐고 남은 gap을 줄이는 수단(필요성 판정 패스 + `passes/` 유지 목록)은 작업 슬라이스가 있어야 실행되며 PR #201은 MA5 사람 승인 대기라 확정 시점이 없다. #201이 머지돼도 398줄/13행만 줄어든다.\n\n반대 방향 근거: 형식 불변식은 충족한다 — 게이트 rc=0·R1~R6 위반 0, 등재 파일 L 322/321(차이 1건은 주석 0줄인 `tenancy/tenancy_test.go`), D 4/4·E 44/44, `unparsed=0`, 게이트 지문이 as-is 지문과 일치, 정책은 README·ledger·passes로 분리돼 to-be도 `absent`가 아니다. README는 필요성 시험·유지 대상·doc 수준·충돌 시 기본 방향을 담고 `comment-scope-exclude` 블록이 비어 있다. 레포 문서는 정합 완료를 주장하지 않는다. 「큰 격차는 예상된 것」은 작업 불필요의 근거가 아니다.",
       "assessedAt": "2026-11-15T16:24:00Z"
     },
-    "updatedAt": "2026-12-11T13:13:39Z"
+    "updatedAt": "2026-12-11T13:13:39Z",
+    "attempts": [
+      {
+        "plan": {
+          "summary": "**접근 — 정책 문서가 아니라 「게이트가 강제하는 규칙을 설명하는 주석」을 먼저 판정한다.** 이 모델의 to-be는 `docs/comment-policy/` 의 tree hash이고 그 안의 `ledger.md` 가 원장·`passes/` 가 판정 상세다. 감지가 남긴 gap은 ① 판정 완료 0(원장 행의 판정 칸이 전부 `—`) ② 「유지는 기록으로 끝난다」 미충족(`passes/` 최신이 2026-09-14) 이다. 정의의 「판정 슬라이스」 규칙은 **판정 칸이 `완료`가 아닌 행을 파일 공유로 묶은 덩어리 단위로 주석 400줄까지** 가져오라고 한다. 그래서 이번 슬라이스는 **CI 검사기 스크립트 여섯 파일의 세 표면(L·D·E) 380줄**을 통째로 가져왔다 — 여섯 파일은 모두 열린 PR 15건과 파일 집합이 서로소이고(겹치는 파일 0), 그 덩어리 안에서 **D 표면 전체(5행 179줄)**가 닫힌다. 대안 ⓐ(눈에 띄는 중복 주석부터 지우기)는 기준 없는 삭제라 되돌릴 수 없고, ⓑ(D 표면만 닫고 L·E 는 미룬다)는 표면 축이 반쪽만 닫힌 채 남는 문제가 있다 — 그래서 세 표면을 한 덩어리로 가져갔다. 가역성: 전부 텍스트 변경이라 revert 하나로 원복되고 런타임·데이터 영향이 없다.\n\n**범위(= 완료 기준)**\n- ✅ 여섯 파일의 세 표면 380줄을 판정한다 — 제거 6 · 유지 374, 유지 374줄은 유지 묶음 34개로 나눠 묶음마다 필요 사유 한 문장을 `passes/2026-12-11-ci-checker-scripts-slice.md` 에 적는다(「유지는 기록으로 끝난다」의 자리에 해당).\n- ✅ 원장 13행(L 4행 · D 5행 · E 4행)의 판정 칸이 `완료` 가 되고 줄 수·지문이 실측과 일치한다.\n- ✅ **D 표면 미판정 0줄 / 0행**(게이트 출력 기준 D 판정 완료 179줄 100.0%) — 이번 패스로 D 표면이 통째로 닫힌다.\n- ✅ `scripts/check_comment_policy.py` 게이트가 rc=0 이고 R1~R6 위반 0 (PR head 에서 재실행).\n- ✅ PR 전체(base..head) 변경 파일 3개 · +116/−19, 코드 변경은 `scripts/check-render-fidelity.py` 의 주석 6줄 삭제뿐이다.\n\n**범위 밖**\n- **L 표면 미판정 잔여** — (다) 정의의 분할 규칙(400줄 예산). **남은 몫**: L 15,900줄 / 319행. **이어받는 주체**: 같은 모델 `tbm_session-platform-comment-necessity` 의 다음 판정 슬라이스 task — 정의 「판정 슬라이스」의 크기 규칙(400줄)을 그대로 이어받는다.\n- **E 표면 미판정 잔여** — (다) 정의의 분할 규칙(400줄 예산). **남은 몫**: E 121줄 / 43행. **이어받는 주체**: 같은 모델의 다음 판정 슬라이스 task.\n- **#243 이 만든 신규 원장 행 1건 + 재측정 9건** — (가) 다른 주체가 이미 맡음. **남은 몫**: `control-plane/internal/adapter/archive/agent_checkpointer_test.go` L 4줄 및 재측정 9행(+21줄). **이어받는 주체**: 같은 모델의 형제 task `rct_20261110-0001`(status `planned`, PR #333) — 그 PR의 변경 파일 목록에 이 파일이 들어 있고 그 task의 계획 대조표가 이 범위를 「닫음」으로 잡고 있다.\n- **지문 사각지대(줄 끝 주석·Go raw string 내부) 패턴 확장** — (다) 정의의 분할 규칙. **남은 몫**: 정의가 「다음 task에서 다룬다」고 미룬 패턴 확장. **이어받는 주체**: 정의 「표면 소유권」 — 이미 등재된 사각지대는 task마다 다시 인계하지 않는다(정책 README 「지문 사각지대」 절에 등재돼 있고 이번 슬라이스에서 새로 발화한 실례는 없다).\n\n**gap 대조표**\n\n| 항목 | 출처 | 처리 | 근거 |\n| --- | --- | --- | --- |\n| D 표면 미판정 — 179줄 / 5행(감지 시점 168줄 / 4행). 판정 완료 0줄 / 0행 | `stateSummary.gap` ② · `assessment.reason` | 닫음 — steps[].seq 3 | definition 「정합 상태 = 그 주석들 중 **필요 사유를 댈 수 없는 것이 없음**」 · definition 「판정 슬라이스」 크기 — 「판정 칸이 `완료`가 아닌 행을 파일 공유로 묶은 덩어리 단위로, 주석 **400줄**까지 채워 가져간다」 · 대상 레포 `docs/comment-policy/ledger.md` D 표(5행 전부 `—`) · 게이트 출력 「D 판정 완료 0줄(0.0%) / 0행 · 미판정 179줄 / 5행」 |\n| E 표면 미판정 — 137줄 / 47행(감지 시점 130줄 / 44행) | `stateSummary.gap` ② · `assessment.reason` | 범위 밖 (다) — 정의의 분할 규칙 | definition 「판정 슬라이스」 — 「**400줄**까지 채워 가져간다」. **남은 몫**: E 121줄 / 43행 · **이어받는 주체**: 같은 모델 `tbm_session-platform-comment-necessity` 의 다음 판정 슬라이스 task(정의의 400줄 예산이 정한 잇는 방법) |\n| L 표면 미판정 — 감지 시점 7,503줄 / 210행, 계획 시점 15,900줄 / 319행 | `stateSummary.gap` ② · `assessment.reason` | 범위 밖 (다) — 정의의 분할 규칙 | definition 「판정 슬라이스」 크기 — 「**400줄**까지」 · definition 「큰 격차는 예상된 것」. **남은 몫**: L 15,900줄 / 319행 · **이어받는 주체**: 같은 모델의 다음 판정 슬라이스 task |\n| 「유지는 기록으로 끝난다」 미충족 — `passes/` 18개 중 최신이 2026-09-14, 2026-11 유지 목록이 없다 | `stateSummary.gap` ② · `assessment.reason` | 닫음 — steps[].seq 4 | definition 「판정 규칙」 — 「**유지는 기록으로 끝난다.** 남기는 주석(또는 같은 사유를 공유하는 묶음)마다 사유 한 문장을 `passes/` 유지 목록에 적는다. 사유를 적지 않은 유지는 판정 완료가 아니다」 · 대상 레포 `docs/comment-policy/passes/` (2026-09-14 이후 파일 0) |\n| #243 이 만든 산물 — 신규 원장 행 1건(L 4줄 · `control-plane/internal/adapter/archive/agent_checkpointer_test.go`) + 재측정 9건(+21줄), 새로 생긴 판정 완료 0 | `stateSummary.gap` ③ · `assessment.reason` | 범위 밖 (가) — 다른 주체가 이미 맡음 | 같은 모델의 **열린** 형제 task `rct_20261110-0001`(status `planned`, PR #333) — 그 PR의 변경 파일 목록에 `control-plane/internal/adapter/archive/agent_checkpointer_test.go` 가 들어 있고 그 task의 계획 대조표가 해당 범위를 「닫음」으로 잡고 있다 |\n| 지문 사각지대(줄 끝 주석·Go raw string 내부 주석) 패턴 확장은 정의가 「다음 task에서 다룬다」고 미뤄 둔 항목 | `stateSummary.gap` ⑥ | 범위 밖 (다) — 정의의 분할 규칙 | definition 「개정 메모(2026-09-26 — 지문 표면 개정: L + D·E)」와 definition 「표면 소유큰」 — 「task는 위 목록에 **없는** 사각지대가 실제로 발화했거나 등재된 사각지대가 판정을 틀리게 만든 실례가 있을 때만 그것을 기록하고, **이미 등재된 사각지대를 task마다 다시 인계하지 않는다**」. **남은 몫**: 미뤄 둔 패턴 확장 · **이어받는 주체**: 같은 모델의 다음 판정 슬라이스 task |\n\n**위험도 — `low`.** 근거: 변경이 주석 6줄 삭제와 문서(원장 13행 + 패스 파일 1개)뿐이라 런타임·데이터·API에 영향이 없고 revert 하나로 원복된다. 게이트 `scripts/check_comment_policy.py` 가 R1~R6 을 기계로 강제하므로 원장 값이 실측과 어긋나면 CI 가 즉시 빨간다. 사람이 판단해야 하는 부분은 유지 374줄의 사유 문장이 「결과를 말한다」는 기준을 충족하는지뿐이며, 그 판단은 리뷰 단계 몫이다.",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "PR head 를 확인한다 — PR 전체(base..head)의 변경 파일 목록·개수·diff 통계를 실측한다.",
+              "expectedOutcome": "변경 파일 3개 — `scripts/check-render-fidelity.py`(코드) · `docs/comment-policy/ledger.md`(원장) · `docs/comment-policy/passes/2026-12-11-ci-checker-scripts-slice.md`(신규). diff 통계 +116/−19. `scripts/check-render-fidelity.py` 의 코드 줄 변경은 없음(삭제 6줄은 전부 주석)."
+            },
+            {
+              "seq": 2,
+              "action": "PR head 에서 게이트를 실행한다 — `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/root python3 scripts/check_comment_policy.py`.",
+              "expectedOutcome": "rc=0, 첫 줄 `OK: 규칙 R1~R6 위반 없음 — 판정 대상 주석 16095줄 / 440파일 (Go 소스 9198 · Go 테스트 4490 · TypeScript 248 · 기타 2159) · L 판정 완료 195줄(1.2%) / 8행 · 미판정 15900줄 / 319행 · 등재 파일 L 440 / 440 · D 5 / 5 · E 47 / 47 · R6 스캔 21파일 2256줄 · 미분류 1파일`, 둘째 줄 `D 판정 완료 179줄(100.0%) / 5행 · 미판정 0줄 / 0행 · E 판정 완료 16줄(11.7%) / 4행 · 미판정 121줄 / 43행`."
+            },
+            {
+              "seq": 3,
+              "action": "판정 결과를 원장과 대조한다 — 원장 13행의 판정 칸과 패스 파일의 유지 묶음을 확인한다.",
+              "expectedOutcome": "원장 L 4행 · D 5행 · E 4행 총 13행의 판정 칸이 전부 `완료` 이고 줄 수·지문이 게이트 실측과 일치한다(D 미판정 0줄 / 0행). `docs/comment-policy/passes/2026-12-11-ci-checker-scripts-slice.md` 에 유지 묶음 34개와 유지 374줄의 합계가 적혀 있다."
+            },
+            {
+              "seq": 4,
+              "action": "문법 검사를 실행한다 — `python3 -m py_compile` 5파일과 `bash -n` 1파일.",
+              "expectedOutcome": "rc=0, `__pycache__` 산출물이 tracked 파일로 새지 않는다(파이썬이 3.14 이면 `python3 -m py_compile` 가 `__pycache__` 를 만든다 — `git status --porcelain` 이 비어 있어야 한다)."
+            },
+            {
+              "seq": 5,
+              "action": "사람 리뷰 승인을 받고 머지한다(수동 승인 대상 — `review/manual-approval` status 가 필요한지는 대상 레포 README 「실행 전 사람 승인」 규칙을 따른다).",
+              "expectedOutcome": "PR #353 이 `main` 에 머지되고, 머지된 커밋의 메시지가 `reconcile(rct_20261115-0003): CI 검사기 스크립트 축 주석 필요성 판정 (380줄: 제거 6 · 유지 374)` 다."
+            },
+            {
+              "seq": 6,
+              "action": "머지 후 완료 기준을 `main` HEAD 에서 다시 실행한다 — 게이트와 원장 13행 상태를 확인한다.",
+              "expectedOutcome": "`main` HEAD 에서 게이트 첫 줄 `OK: 규칙 R1~R6 위반 없음 — 판정 대상 주석 16095줄 / 440파일 … L 판정 완료 195줄(1.2%) / 8행 · 미판정 15900줄 / 319행 …`, 둘째 줄 `D 판정 완료 179줄(100.0%) / 5행 · 미판정 0줄 / 0행 · E 판정 완료 16줄(11.7%) / 4행 · 미판정 121줄 / 43행`. D 표면 미판정 0줄 / 0행 — 「D 표면이 통째로 닫혔다」가 참이다."
+            }
+          ],
+          "plannedAt": "2026-12-11T13:33:44Z"
+        }
+      }
+    ]
   },
   {
     "id": "rct_20261116-0001",
