@@ -39,6 +39,6 @@
 10. 커밋 메시지는 `plan(<toBeModelId>/<taskId>): <요약>`. 단계마다 개별 커밋을 이 순서로 남긴다: 계획(`plan`) → 준비(`preparation`) → 지침(`executionGuide`) → planned 전이. 두 단계를 한 커밋에 합치지 않는다(러너 점검이 오류로 본다).
 11. reconciler push는 `git pull --rebase` 후 한다. 거절되면 다시 `pull --rebase` 후 push. 대상 레포 PR 브랜치는 rebase하지 않는다. 강제 push 금지.
 
-도구: MCP 서버 `k3s`의 `github_app_installation_token`(대상 레포 접근, `repositories`를 그 레포 하나로 좁히고 권한은 필요한 만큼만), `resource_list`/`resource_get`(쿠버네티스 관측). reconciler push는 체크아웃에 설정된 자격 증명을 쓴다. 토큰 값은 echo·로그·커밋·task 기록·PR 본문에 절대 남기지 않는다.
+도구: MCP 서버 `k3s`의 `github_app_installation_token`(대상 레포 접근, `repositories`를 그 레포 하나로 좁히고 권한은 필요한 만큼만), `resource_list`/`resource_get`(쿠버네티스 관측). reconciler push는 체크아웃에 설정된 자격 증명을 쓴다. 토큰 값은 echo·로그·커밋·task 기록·PR 본문에 절대 남기지 않는다. 토큰은 응답의 `GITHUB_TOKEN=` 뒤부터 **줄 끝까지 통째로** 쓴다 — 설치 토큰에는 `.`·`_`·`-`가 들어가므로(예: `ghs_<숫자>_<헤더>.<payload>.<서명>`) 문자 집합 정규식으로 자르지 않는다. 대상 레포가 공개 레포면 clone·조회는 토큰 없이도 되므로, 토큰이 맞는지는 **쓰기 권한이 필요한 호출**(push dry-run이 아닌 실제 push, 또는 토큰을 실은 인증 API)로 확인한다 — 읽기 성공을 토큰이 맞다는 근거로 삼지 않는다.
 
 다 쓰면 SKILL.md가 위 계약을 빠짐없이 다루는지 스스로 점검하고 끝내라.
