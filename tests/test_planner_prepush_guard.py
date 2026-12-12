@@ -64,8 +64,9 @@ class Fixture:
         self.log = tmp / "prepush-guard.md"
         hook = Path(git(self.runner, "rev-parse", "--absolute-git-dir").stdout.strip()) / "hooks" / "pre-push"
         hook.parent.mkdir(parents=True, exist_ok=True)
+        self.claim = git(self.runner, "rev-parse", "HEAD").stdout.strip()
         hook.write_text(f"#!/bin/sh\nexec {sys.executable} '{GUARD}' --repo \"$(git rev-parse --show-toplevel)\" "
-                        f"--model-id '{MID}' --task-id '{TID}' --log '{self.log}'\n")
+                        f"--model-id '{MID}' --task-id '{TID}' --claim-commit '{self.claim}' --log '{self.log}'\n")
         hook.chmod(0o755)
 
     def _clone(self, path):
@@ -90,11 +91,34 @@ class Fixture:
 
 
 def planned(tasks):
+    """네 단계를 한 번에 기록한 모양 — 단계별 커밋 규약 위반(한 커밋에 합침)."""
     for t in tasks:
         if t["id"] == TID:
             t["status"] = "planned"
-            t["attempts"].append({"plan": {"summary": "새 계획", "executionGuide": "지침 §1"}})
+            t["attempts"].append({"plan": {"summary": "새 계획", "steps": [{"seq": 1}], "executionGuide": "지침 §1"},
+                                  "preparation": {"notes": "준비"}})
     return tasks
+
+
+def stage(tasks, n):
+    """새 시도의 앞 n단계(1 계획 · 2 준비 · 3 지침 · 4 planned 전이)까지 기록한 모양."""
+    for t in tasks:
+        if t["id"] == TID:
+            attempts = t["attempts"][:1]
+            a = {"plan": {"summary": "새 계획", "steps": [{"seq": 1}]}}
+            if n >= 2:
+                a["preparation"] = {"notes": "준비"}
+            if n >= 3:
+                a["plan"]["executionGuide"] = "지침 §1"
+            t["attempts"] = attempts + [a]
+            t["status"] = "planned" if n >= 4 else "planning"
+    return tasks
+
+
+def commit_stages(fx, upto=4, start=1):
+    names = {1: "plan", 2: "preparation", 3: "executionGuide", 4: "planned"}
+    for n in range(start, upto + 1):
+        fx.commit(stage(fx.tasks(), n), msg=f"plan(tbm_demo/rct_20261121-0001): {names[n]}")
 
 
 class PrepushGuardTest(unittest.TestCase):
@@ -115,7 +139,7 @@ class PrepushGuardTest(unittest.TestCase):
         self.assertIn("❌ 거절", self.fx.log.read_text(encoding="utf-8"))
 
     def test_claimed_task_only_passes(self):
-        self.fx.commit(planned(self.fx.tasks()))
+        commit_stages(self.fx)
         proc = self.fx.push("HEAD:main")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotEqual(self.fx.origin_head(), self.base)
@@ -129,10 +153,15 @@ class PrepushGuardTest(unittest.TestCase):
         self.assertRejected(proc, "밖의 task 1건", OTHER, "§0-3", "`0-3")
 
     def test_mistake_then_restore_passes_on_net_change(self):
-        self.fx.commit(text=dump(planned(self.fx.tasks())).replace("§", "`"))
+        commit_stages(self.fx, upto=3)
+        self.fx.commit(text=dump(stage(self.fx.tasks(), 4)).replace("§", "`"),
+                       msg="plan(tbm_demo/rct_20261121-0001): planned")
         fixed = self.fx.tasks()
         original = {t["id"]: t for t in seed_tasks()}
         fixed = [original[OTHER] if t["id"] == OTHER else t for t in fixed]
+        # 자기 task는 그대로 두고 다른 task만 되돌린다(planned 뒤 자기 task를 다시 고치면 그건 단계 규약 위반)
+        mine = {t["id"]: t for t in self.fx.tasks()}[TID]
+        fixed = [mine if t["id"] == TID else t for t in fixed]
         self.fx.commit(fixed, msg="plan(tbm_demo/rct_20261121-0001): restore other tasks")
         proc = self.fx.push("HEAD:main")
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -169,7 +198,7 @@ class PrepushGuardTest(unittest.TestCase):
         self.fx.commit(other, msg="detect(tbm_demo/rct_20261004-0001): x", repo=self.fx.other)
         git(self.fx.other, "push", "-q", "origin", "HEAD:main")
         self.base = self.fx.origin_head()
-        self.fx.commit(planned(self.fx.tasks()))
+        commit_stages(self.fx)
         self.assertNotEqual(self.fx.push("HEAD:main").returncode, 0)  # 원격이 앞섬 — 거절
         self.assertEqual(self.fx.origin_head(), self.base)
         git(self.fx.runner, "pull", "-q", "--rebase")
@@ -180,11 +209,66 @@ class PrepushGuardTest(unittest.TestCase):
         self.assertEqual(final[TID]["status"], "planned")
 
     def test_new_branch_is_rejected(self):
-        self.fx.commit(planned(self.fx.tasks()))
+        commit_stages(self.fx)
         proc = self.fx.push("HEAD:refs/heads/scratch")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("새 브랜치", proc.stderr)
         self.assertNotIn("scratch", git(self.fx.origin, "branch").stdout)
+
+    def test_stages_merged_in_one_commit_are_rejected(self):
+        # run 48934512285 재현: 첫 커밋에 계획·지침·planned가 함께 들어감
+        self.fx.commit(planned(self.fx.tasks()))
+        proc = self.fx.push("HEAD:main")
+        self.assertRejected(proc, "한 커밋에 합침", "git reset --soft @{u}")
+
+    def test_stage_out_of_order_is_rejected(self):
+        tasks = stage(self.fx.tasks(), 1)
+        tasks[1]["attempts"][1]["plan"]["executionGuide"] = "지침 먼저"
+        self.fx.commit(tasks, msg="plan(tbm_demo/rct_20261121-0001): plan+guide")
+        self.assertRejected(self.fx.push("HEAD:main"), "순서 위반")
+
+    def test_write_after_planned_is_rejected(self):
+        commit_stages(self.fx)
+        tasks = self.fx.tasks()
+        tasks[1]["status"] = "planning"
+        self.fx.commit(tasks, msg="plan(tbm_demo/rct_20261121-0001): back to planning")
+        self.assertRejected(self.fx.push("HEAD:main"), "planned로 넘긴 뒤")
+
+    def test_stages_across_several_pushes_pass(self):
+        # 단계마다 push해도(앞 단계는 이미 원격에 있음) 이어서 본다
+        for n, name in ((1, "plan"), (2, "preparation"), (3, "executionGuide"), (4, "planned")):
+            self.fx.commit(stage(self.fx.tasks(), n), msg=f"plan(tbm_demo/rct_20261121-0001): {name}")
+            proc = self.fx.push("HEAD:main")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        # 원격에 planned가 이미 있으면 그 뒤 쓰기는 다음 push에서 거절
+        self.base = self.fx.origin_head()
+        tasks = self.fx.tasks()
+        tasks[1]["updatedAt"] = "2026-12-12T09:00:00Z"
+        self.fx.commit(tasks, msg="plan(tbm_demo/rct_20261121-0001): touch")
+        self.assertRejected(self.fx.push("HEAD:main"), "planned로 넘긴 뒤")
+
+    def test_reset_and_recommit_in_stages_passes(self):
+        # 거절 안내대로 로컬 커밋을 풀고 단계별로 다시 쌓으면 통과
+        self.fx.commit(planned(self.fx.tasks()))
+        self.assertNotEqual(self.fx.push("HEAD:main").returncode, 0)
+        git(self.fx.runner, "reset", "-q", "--hard", "@{u}")
+        commit_stages(self.fx)
+        proc = self.fx.push("HEAD:main")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_release_without_attempt_passes(self):
+        # 완주하지 못해 시도 없이 점유 전 status로 lock을 푸는 것은 계약상 허용
+        tasks = self.fx.tasks()
+        tasks[1]["status"] = "review_rejected"
+        self.fx.commit(tasks, msg="plan(tbm_demo/rct_20261121-0001): release")
+        proc = self.fx.push("HEAD:main")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_stage_names_match_result_check(self):
+        import check_planner_result as cpr
+        self.assertEqual([n for n, _ in guard.STAGES], [n for n, _ in cpr.STAGES])
+        t, a = {"status": "planned"}, {"plan": {"steps": [1], "executionGuide": "g"}, "preparation": {}}
+        self.assertEqual([f(t, a) for _, f in guard.STAGES], [f(t, a) for _, f in cpr.STAGES])
 
     def test_first_difference_points_at_changed_char(self):
         a = {"plan": {"executionGuide": "지침 §0-3 의 정지 규칙"}}
@@ -205,7 +289,7 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertLess(install, loop, "훅은 mcode 실행 전에 걸어야 한다")
         self.assertLess(loop, remove, "훅은 모든 시도가 끝난 뒤 걷어야 한다")
         self.assertIn("planner_prepush_guard.py", run)
-        self.assertIn("--model-id '$MODEL_ID' --task-id '$TASK_ID'", run)
+        self.assertIn("--model-id '$MODEL_ID' --task-id '$TASK_ID' --claim-commit '$CLAIM_COMMIT'", run)
         self.assertIn("prepush-guard.md", run)
 
 
