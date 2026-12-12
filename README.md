@@ -168,6 +168,13 @@ unfinished`)로 돌린다. 시각이 지나면 다음 감지 실행이 「재확
   이어 돌리기는 최대 3번(시간 예산 안에서)이다 — 「도구 호출이 글자로 나감」이 한 실행에서 1·2차 연달아 난 일
   (run 48887106136)이 있어 한 번으로는 모자랐다. 시도별 기록은 `transcript-attempt<N>.jsonl`로 남는다.
   대상 레포 PR의 내용(계획과 diff가 맞는지, 관련 없는 변경이 섞였는지)은 리뷰 단계가 본다.
+- **push 전 검사(2026-12-12)**: 결과 점검은 스킬이 push한 뒤에 돌아 손상을 막지 못한다 — run 48930497417이 자기 기록을 쓰며
+  task 파일 전체에 `.replace('§', '`')`를 걸어 다른 task 37건의 「§」 173개를 백틱으로 바꾼 채 main에 올렸다. 그래서
+  `Run skill` 스텝이 mcode 실행 동안 ws/reconciler에 pre-push 훅을 걸고(`planner_prepush_guard.py`), 원격 끝에서 이번 push
+  끝까지의 순변화가 점유한 task 한 건 밖(다른 task·다른 파일·보존 필드·이전 attempts, 새 브랜치·원격보다 뒤처진 push)을
+  바꾸면 push를 거절한다. 거절 사유가 스킬에게 보여 스스로 되돌리는 커밋을 더해 다시 push할 수 있다(순변화로 보므로 통과).
+  판정은 `logs/prepush-guard.md`에 남는다. 모든 시도가 끝나면 훅을 걷는다 — 뒤의 점유 해제 push는 이 검사 밖이다.
+  훅을 우회한 push(`--no-verify` 등)는 결과 점검이 여전히 잡는다.
 - **서버 OIDC 규칙**: `reconciler-work-planner.yml` 규칙에 `github_app_installation_token`(대상 레포 contents·pull_requests
   쓰기, plugin-marketplace 읽기)이 있어야 하고 `resource_list`·`resource_get`·`api_resources`·`ping`을 권장한다.
 - **주기 실행**: flux-cd-apps의 CronWorkflow(`apps/reconciler-trigger`의 `reconciler-work-planner-hourly`, 매시 47분 UTC —

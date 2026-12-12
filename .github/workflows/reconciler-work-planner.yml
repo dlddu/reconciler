@@ -226,6 +226,18 @@ jobs:
           # 시간: 모든 시도를 합친 mcode 시간이 MCODE_BUDGET_SECONDS(기존 --timeout 70m)를 넘지 않게 이어 돌릴 때마다 --timeout을
           # 남은 예산으로 준다 — job timeout(90분)에 잘리면 결과 점검·아티팩트가 남지 않는다. 남은 예산이
           # MIN_RESUME_SECONDS보다 적으면 재시도하지 않는다.
+          # push 전 검사: 스킬 실행 동안 ws/reconciler에 pre-push 훅을 건다(planner_prepush_guard.py). 점유한 task 한 건
+          # 밖을 바꾸는 push(다른 task·다른 파일·보존 필드·이전 attempts)는 원격에 닿기 전에 거절되고, 사유가 스킬에게
+          # 보여 스스로 고쳐 다시 push한다. 결과 점검(check_planner_result.py)은 push 뒤에 돌아 손상을 막지 못한다 —
+          # 2026-12-12 run 48930497417이 task 파일 전체에 문자 치환을 걸어 다른 task 37건을 고친 채 main에 올렸다.
+          hooks_dir="$(git -C ws/reconciler rev-parse --absolute-git-dir)/hooks"
+          mkdir -p "$hooks_dir"
+          cat > "$hooks_dir/pre-push" <<HOOK
+          #!/bin/sh
+          exec python3 '$GITHUB_WORKSPACE/harness/.github/scripts/planner_prepush_guard.py' --repo "\$(git rev-parse --show-toplevel)" \\
+            --model-id '$MODEL_ID' --task-id '$TASK_ID' --log '$OUT/logs/prepush-guard.md'
+          HOOK
+          chmod +x "$hooks_dir/pre-push"
           MCODE_BUDGET_SECONDS=4200
           MIN_RESUME_SECONDS=300
           MAX_RESUMES=3
@@ -266,6 +278,7 @@ jobs:
             prompt="$OUT/logs/resume-prompt.md"
             session_args=(--session "$session_id")
           done
+          rm -f "$hooks_dir/pre-push"   # 뒤 단계(점유 해제)의 push는 이 검사 밖이다
           { echo "exit_code=$code"; echo "attempts=$attempt"; } >> "$GITHUB_OUTPUT"
           [ "$code" -eq 0 ] || echo "::warning::mcode가 exit $code로 끝남 — 결과 점검은 계속한다"
 
