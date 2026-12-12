@@ -10,6 +10,9 @@
   - 점유한 task 밖의 task 추가·삭제·변경(한 글자라도)
   - 점유한 task의 보존 필드(id·toBeModelId·trigger·createdAt·stateSummary·assessment) 변경, 이전 attempts 수정·삭제
   - 원격 끝을 조상으로 두지 않는 push(강제 push·원격이 앞섬 — 규약은 pull --rebase), 원격 브랜치 삭제·새 브랜치
+그리고 `--claim-commit`을 주면 이번 push의 커밋을 차례로 보며 단계 기록 규약(계획 → 준비 → 지침 → planned 전이를
+단계마다 다른 커밋에 이 순서로, planned 뒤에는 그 task를 고치지 않음)도 본다 — 2026-12-12 run 48934512285가 스스로 짠
+일괄 커밋 스크립트로 첫 커밋에 계획·지침·planned를 합치고 뒤 커밋에서 planning으로 되돌렸다.
 
 왜 push 전인가: 결과 점검(check_planner_result.py)은 같은 것을 보지만 스킬이 이미 push한 뒤에 돈다 — 2026-12-12
 run 48930497417은 task 파일 전체에 문자 치환을 걸어 다른 task 37건의 「§」 173개를 백틱으로 바꾼 채 main에 올렸고,
@@ -31,6 +34,11 @@ TASKS_DIR = "data/reconciliation-tasks"
 PRESERVED = ("id", "toBeModelId", "trigger", "createdAt", "stateSummary", "assessment")
 ZERO = "0" * 40
 MAX_SHOWN = 8
+# 결과 점검(check_planner_result.STAGES)과 같은 네 단계 — 새 시도 하나가 이 순서로, 단계마다 다른 커밋에 기록돼야 한다.
+STAGES = (("계획", lambda t, a: bool((a.get("plan") or {}).get("steps"))),
+          ("준비", lambda t, a: "preparation" in a),
+          ("지침", lambda t, a: bool((a.get("plan") or {}).get("executionGuide"))),
+          ("planned 전이", lambda t, a: t.get("status") == "planned"))
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -69,7 +77,8 @@ def first_difference(a, b, path: str = "") -> str:
     return f"{path or '<값>'}: {str(a)[:60]!r} → {str(b)[:60]!r}"
 
 
-def check_range(repo: Path, base: str, head: str, task_file: str, task_id: str) -> list[str]:
+def check_range(repo: Path, base: str, head: str, task_file: str, task_id: str,
+                prior_attempts: list | None = None) -> list[str]:
     """원격 끝(base)에서 이번 push 끝(head)까지의 순변화를 본다 — 앞 커밋의 실수를 뒤 커밋이 되돌렸으면 통과한다."""
     files = [f for f in git(repo, "diff", "--name-only", base, head).stdout.splitlines() if f]
     problems = []
@@ -101,13 +110,60 @@ def check_range(repo: Path, base: str, head: str, task_file: str, task_id: str) 
         altered = [k for k in PRESERVED if old.get(k) != new.get(k)]
         if altered:
             problems.append(f"{task_id}의 고치면 안 되는 필드를 바꿈 — {', '.join(altered)}")
-        prev, cur = old.get("attempts") or [], new.get("attempts") or []
+        # 「이전」 attempts는 점유 시점의 것이다 — 이번 실행이 앞 push에서 올린 새 시도는 이어서 채워도 된다
+        prev = prior_attempts if prior_attempts is not None else old.get("attempts") or []
+        cur = new.get("attempts") or []
         if cur[:len(prev)] != prev:
             problems.append(f"{task_id}의 이전 attempts를 고치거나 지움(append-only)")
     return problems
 
 
-def check_push(repo: Path, model_id: str, task_id: str, lines: list[str]) -> list[str]:
+def stages_of(task, n_old: int) -> set[str]:
+    """task의 새 시도(attempts[n_old])에 기록된 단계 이름들."""
+    attempts = (task or {}).get("attempts") or []
+    if len(attempts) <= n_old:
+        return set()
+    return {name for name, done in STAGES if done(task, attempts[n_old])}
+
+
+def check_stages(repo: Path, base: str, head: str, task_file: str, task_id: str, n_old: int) -> list[str]:
+    """이번 push의 커밋을 차례로 보며 단계 기록 규약을 본다 — 이력의 문제라 뒤 커밋으로 덮을 수 없고, 아직 push하지
+    않은 로컬 커밋을 다시 쌓아야 고쳐진다.
+      - 한 커밋에 새 단계가 둘 이상 처음 나타남(합침)
+      - 앞 단계가 없는데 뒤 단계가 나타남(순서)
+      - planned로 넘긴 뒤 같은 task를 다시 고침(lock을 놓은 뒤 쓰기)"""
+    def task_at(rev):
+        try:
+            return by_id(load(repo, rev, task_file)).get(task_id)
+        except ValueError:
+            return None
+    order = [name for name, _ in STAGES]
+    prev = task_at(base)
+    seen = stages_of(prev, n_old)
+    planned = "planned 전이" in seen
+    problems = []
+    for sha in git(repo, "rev-list", "--reverse", f"{base}..{head}").stdout.split():
+        cur = task_at(sha)
+        if cur == prev:
+            continue
+        subject = git(repo, "log", "-1", "--format=%h %s", sha).stdout.strip()
+        if planned:
+            problems.append(f"`{subject}`: planned로 넘긴 뒤 {task_id}를 다시 고침(lock을 놓은 뒤 쓰기)")
+        now = stages_of(cur, n_old)
+        new = [name for name in order if name in now and name not in seen]
+        if len(new) > 1:
+            problems.append(f"`{subject}`: {'·'.join(new)} 단계를 한 커밋에 합침")
+        for name in new:
+            missing = [m for m in order[:order.index(name)] if m not in now]
+            if missing:
+                problems.append(f"`{subject}`: {'·'.join(missing)} 없이 {name} 단계를 기록함(순서 위반)")
+        seen |= now
+        planned = planned or "planned 전이" in now
+        prev = cur
+    return problems
+
+
+def check_push(repo: Path, model_id: str, task_id: str, lines: list[str], claim_commit: str | None = None) -> list[str]:
     task_file = f"{TASKS_DIR}/{model_id}.json"
     problems = []
     for line in lines:
@@ -122,6 +178,10 @@ def check_push(repo: Path, model_id: str, task_id: str, lines: list[str]) -> lis
         elif git(repo, "merge-base", "--is-ancestor", remote_sha, local_sha, check=False).returncode != 0:
             problems.append(f"{remote_ref}: 원격 끝 {remote_sha[:7]}이 이번 push의 조상이 아님(원격이 앞서 있거나 강제 push) — "
                             "`git pull --rebase` 뒤 다시 push한다")
+        elif claim_commit:
+            prior = (by_id(load(repo, claim_commit, task_file)).get(task_id) or {}).get("attempts") or []
+            problems.extend(check_range(repo, remote_sha, local_sha, task_file, task_id, prior))
+            problems.extend(check_stages(repo, remote_sha, local_sha, task_file, task_id, len(prior)))
         else:
             problems.extend(check_range(repo, remote_sha, local_sha, task_file, task_id))
     return problems
@@ -132,10 +192,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", type=Path, required=True)
     ap.add_argument("--model-id", required=True)
     ap.add_argument("--task-id", required=True)
+    ap.add_argument("--claim-commit", help="러너의 점유 커밋 — 주면 단계별 커밋 규약도 본다(새 시도 = 점유 시점 attempts 뒤)")
     ap.add_argument("--log", type=Path, help="판정을 덧붙여 남길 파일(아티팩트용)")
     args = ap.parse_args(argv)
     lines = sys.stdin.read().splitlines()
-    problems = check_push(args.repo, args.model_id, args.task_id, lines)
+    problems = check_push(args.repo, args.model_id, args.task_id, lines, args.claim_commit)
     if args.log:
         with args.log.open("a", encoding="utf-8") as f:
             refs = ", ".join(f"{p[2]} {p[3][:7]}..{p[1][:7]}" for p in (l.split() for l in lines) if len(p) == 4)
@@ -149,6 +210,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"고치는 법: 잘못 바뀐 것을 원격 끝과 같게 되돌리는 커밋을 더하고(예: `git show @{{u}}:<파일>`의 그 task들을 "
           f"그대로 돌려놓기) 다시 push한다. 기록은 {args.task_id} 한 건만 reconciler_tool.py upsert로 고친다 — "
           f"파일 전체를 다시 쓰거나 파일 전체에 문자 치환을 걸지 않는다.", file=sys.stderr)
+    if any("단계" in p or "planned로 넘긴 뒤" in p for p in problems):
+        print("단계 기록 문제는 이력이라 커밋을 더해서는 고쳐지지 않는다: 아직 push하지 않은 로컬 커밋을 `git reset --soft @{u}`로 "
+              "풀고, 계획 → 준비 → 지침 → planned 전이를 한 단계씩 따로 커밋한 뒤 다시 push한다.", file=sys.stderr)
     return 1
 
 

@@ -175,6 +175,11 @@ unfinished`)로 돌린다. 시각이 지나면 다음 감지 실행이 「재확
   바꾸면 push를 거절한다. 거절 사유가 스킬에게 보여 스스로 되돌리는 커밋을 더해 다시 push할 수 있다(순변화로 보므로 통과).
   판정은 `logs/prepush-guard.md`에 남는다. 모든 시도가 끝나면 훅을 걷는다 — 뒤의 점유 해제 push는 이 검사 밖이다.
   훅을 우회한 push(`--no-verify` 등)는 결과 점검이 여전히 잡는다.
+  같은 훅이 점유 커밋(`--claim-commit`)을 받아 **단계별 커밋 규약**도 본다 — 이번 push의 커밋을 차례로 보며 새 시도의
+  계획 → 준비 → 지침 → planned 전이가 단계마다 다른 커밋에 이 순서로 처음 나타나는지, planned 뒤에 그 task를 다시
+  고치지 않는지(run 48934512285: 스스로 짠 일괄 커밋 스크립트가 첫 커밋에 계획·지침·planned를 합치고 뒤 커밋에서 planning으로
+  되돌렸다). 이력의 문제라 커밋을 더해서는 고쳐지지 않으므로, 거절되면 아직 push하지 않은 로컬 커밋을 `git reset --soft @{u}`로
+  풀어 단계별로 다시 쌓는다. 「이전 attempts」는 점유 시점의 것이라 단계마다 push해도 앞 push가 올린 새 시도를 이어 채울 수 있다.
 - **서버 OIDC 규칙**: `reconciler-work-planner.yml` 규칙에 `github_app_installation_token`(대상 레포 contents·pull_requests
   쓰기, plugin-marketplace 읽기)이 있어야 하고 `resource_list`·`resource_get`·`api_resources`·`ping`을 권장한다.
 - **주기 실행**: flux-cd-apps의 CronWorkflow(`apps/reconciler-trigger`의 `reconciler-work-planner-hourly`, 매시 47분 UTC —
