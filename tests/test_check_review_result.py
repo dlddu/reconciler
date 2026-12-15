@@ -148,6 +148,32 @@ class CheckReviewResultTest(unittest.TestCase):
         path.write_text(json.dumps(call) + "\n")
         self.assertTrue(any("PR 머지" in e for e in self.check(transcript=path).errors))
 
+    def test_token_request_beyond_target_read_is_error(self):
+        self.repo.commit({MID: [judged("approved", APPROVE)]}, f"review({MID}/{TID}): approved")
+        path = Path(self._tmp.name) / "t.jsonl"
+
+        def errors(args):
+            call = {"type": "item.completed", "item": {"id": "1", "type": "tool_call", "toolCall": {
+                "name": "mcp__k3s__github_app_installation_token", "input": args}}}
+            path.write_text(json.dumps(call) + "\n")
+            return [e for e in self.check(transcript=path).errors if "토큰 요청" in e]
+
+        # run 49442951397이 push에 쓰려고 낸 요청 그대로.
+        self.assertTrue(errors({"repositories": ["reconciler"], "permissions": {"contents": "write", "metadata": "read"}}))
+        self.assertTrue(errors({"repositories": ["reconciler"], "permissions": {"contents": "read"}}))
+        self.assertTrue(errors({"repositories": ["pocket-aide"], "permissions": {"statuses": "write"}}))
+        self.assertEqual(errors({"repositories": ["pocket-aide"], "permissions": {"contents": "read", "checks": "read"}}), [])
+        self.assertEqual(errors({}), [])
+
+    def test_approval_with_recorded_mismatch_warns(self):
+        def warned(reason, status="approved"):
+            review = {**APPROVE, "reason": reason}
+            self.repo.commit({MID: [judged(status, review)]}, f"review({MID}/{TID}): approved")
+            return any("실측 불일치" in w for w in self.check().warnings)
+
+        self.assertTrue(warned("승인 — 다만 실행 지침의 6개 페이지 설명은 실측과 다르다(5개)."))
+        self.assertFalse(warned("승인 — 기대값은 모두 실측과 일치한다. base가 1커밋 뒤처졌으나 겹치는 파일 없음."))
+
     def test_main_writes_task_and_report(self):
         self.repo.commit({MID: [judged("approved", APPROVE)]}, f"review({MID}/{TID}): approved")
         out = Path(self._tmp.name)
