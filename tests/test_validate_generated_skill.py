@@ -265,6 +265,8 @@ REVIEW_BODY = """
 11. 수동 승인 대상이라는 것은 범위 밖 사유((라))가 아니다 — 그 사유로 뺀 행은 거부한다.
 12. (다)는 인용만이 아니라 정의가 정한 크기·예산을 계획이 실제로 채웠는지 실측한다.
 13. (가)는 지목한 형제의 계획 대조표에서 그 항목이 닫음인지 본다 — 범위 밖으로 둔 것이면 떠넘김이라 거부한다.
+14. 주의사항이나 설명 문장에 적힌 수치도 기대값이다 — 실측과 다르면 거부한다.
+15. push는 체크아웃에 설정된 자격 증명으로 한다. reconciler용 토큰을 발급받지 않는다.
 """
 
 
@@ -321,6 +323,13 @@ class ValidateWorkReviewProfileTest(unittest.TestCase):
         # 2026-12-09 run 48343806358: 형제 계획이 (다)로 둔 항목을 (가)로 그 형제에 넘겼다.
         rep = self.write(body=REVIEW_BODY.replace("13. (가)는 지목한 형제의 계획 대조표에서 그 항목이 닫음인지 본다 — 범위 밖으로 둔 것이면 떠넘김이라 거부한다.\n", ""))
         self.assertTrue(any("(가) 형제" in e for e in rep.errors))
+
+    def test_descriptive_figures_and_push_credentials_are_required(self):
+        # 2026-12-15 run 49442951397: 주의사항 수치 불일치를 승인했고, reconciler 쓰기 토큰을 발급받아 push했다.
+        rep = self.write(body=REVIEW_BODY.replace("14. 주의사항이나 설명 문장에 적힌 수치도 기대값이다 — 실측과 다르면 거부한다.\n", ""))
+        self.assertTrue(any("주의사항에 적힌 수치" in e for e in rep.errors))
+        rep = self.write(body=REVIEW_BODY.replace(" reconciler용 토큰을 발급받지 않는다.", ""))
+        self.assertTrue(any("체크아웃 자격 증명" in e for e in rep.errors))
 
     def test_review_checks_definition_slice_size(self):
         rep = self.write(body=REVIEW_BODY.replace("12. (다)는 인용만이 아니라 정의가 정한 크기·예산을 계획이 실제로 채웠는지 실측한다.\n", ""))

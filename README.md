@@ -269,6 +269,14 @@ PR이 그 경로를 건드리지 않으면 남은 몫은 다음 버전 변화(�
 29회차(run 48343806358, tbm_pocket-aide-scenario-e2e/rct_20261109-0001 → rct_20261107-0001, 공백 47행)에서 나왔다. 리뷰는 형제 계획
 대조표에서 그 항목의 처리를 찾아 확인하고, 떠넘긴 (가) 행은 (다)·(마)로 바꿔 읽지 않고 거부한다.
 
+**설명에 적힌 수치도 기대값이다(2026-12-15)**: 계획·지침이 PR에 대해 사실로 적은 개수·목록·수치는 주의사항이나 배경 설명에 있어도 기대값이고, 하나라도
+실측과 다르면 거부한다. 시범 운영 run 49442951397(tbm_econ-opinion-monitor-journey-mockup/rct_20261104-0003)이 주의사항의 「6개 페이지의 링크」(실측 5개)를 찾고도
+「설명 문장」이라며 승인했다. 승인 `reason`에 적고 넘어갈 수 있는 것은 신선도 경고와 (마) 행 수치·사유 분류 표기 오류뿐이다. 점검기는 승인 `reason`에 실측 불일치가
+적혀 있으면 경고한다.
+
+**리뷰는 reconciler 토큰을 받지 않는다(2026-12-15)**: push는 체크아웃에 남긴 워크플로 토큰으로 한다. 같은 run이 그 자격 증명을 찾지 못하고 MCP로 reconciler
+`contents: write` 토큰을 발급받아 push했다. 막는 선은 서버 OIDC 규칙의 상한이고, 점검기는 reconciler나 쓰기 권한을 요청한 실행을 실패로 드러낸다.
+
 **점검기가 보는 계약**: 점유 이후 그 task 파일 하나·그 task 한 건만 바뀜, `review(<tbm>/<rct>): …` 커밋, `trigger`·`stateSummary`·
 `assessment`와 이전 attempts 항목·마지막 항목의 `plan`·`preparation` 보존, 종료 상태 `approved | review_rejected | cancelled`
 (`reviewing`이면 풀리지 않은 lock, `planned`면 판정 없는 해제), `review.status`와 status 일치, `reviewedAt`·`reason`(거부면 `comment`),
