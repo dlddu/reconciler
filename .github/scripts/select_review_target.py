@@ -11,7 +11,10 @@ reconciler-work-review 스킬의 Step 0(대상 선정 · 진입 게이트, 4-0)�
   - 마지막 attempts 항목에 plan.steps · plan.executionGuide가 있다
   - 마지막 attempts 항목에 preparation.preparedAt이 있고, PR url이 있거나
     직접 액션(pullRequestUrl:null)이면 preparation.notes가 있다
-뒤의 두 조건은 reconciler-local의 claim.py(review 단계 전제 검사)와 같다. status만 보고 고르면
+  - 마지막 attempts 항목에 review·execution·verification이 아직 없다 — 있으면 이미 판정·실행된 시도라 리뷰가 기록할 자리가
+    없고(스킬 헬퍼와 러너 --release가 모두 거부), 가장 오래된 건이면 매번 다시 집힌다. 2026-11-05 계획 단계가 3차 시도를
+    덧붙이지 않고 status만 planned로 바꾼 건에서 나왔다(tbm_pocket-aide-e2e-mock-policy/rct_20261104-0004)
+가운데 두 조건은 reconciler-local의 claim.py(review 단계 전제 검사)와 같다. status만 보고 고르면
 점유가 exit 4(ineligible)로 튕기므로 여기서 미리 거른다. 전제가 빠진 `planned`는 아무 단계도
 집지 못하는 막힌 task라 오류로 보고한다.
 
@@ -132,6 +135,9 @@ def unready_reason(task: dict) -> str | None:
         return "마지막 attempt가 준비되지 않음(preparation.preparedAt 없음)"
     if not prep.get("pullRequestUrl") and not (prep.get("notes") or "").strip():
         return "PR도 없고 직접 액션 notes도 없음(preparation.pullRequestUrl·notes 모두 비어 있음)"
+    done = [k for k in ("review", "execution", "verification") if last.get(k)]
+    if done:
+        return f"마지막 attempt가 이미 처리된 시도({'·'.join(done)} 기록 있음) — 새 시도가 기록되지 않은 채 planned가 됨"
     return None
 
 

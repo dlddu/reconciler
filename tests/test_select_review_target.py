@@ -231,6 +231,18 @@ class SelectReviewTargetTest(unittest.TestCase):
     def test_unready_direct_action_without_notes(self):
         self.assert_unready([prepared_attempt(pr=None, notes="  ")], "notes")
 
+    def test_unready_last_attempt_already_processed(self):
+        # tbm_pocket-aide-e2e-mock-policy/rct_20261104-0004: 3차 시도를 덧붙이지 않고 planned로만 바뀐 레코드.
+        done = {**prepared_attempt(), "review": {"status": "approved"}, "execution": {"status": "aborted"},
+                "verification": {"status": "failed"}}
+        self.assert_unready([done], "이미 처리된 시도")
+
+    def test_reviewed_earlier_attempt_does_not_block(self):
+        old = {**prepared_attempt(), "review": {"status": "rejected"}}
+        self.f.task("tbm_a", "rct_1", "planned", attempts=[old, prepared_attempt()])
+        _, out, _, _ = self.f.run()
+        self.assertEqual((out["target_id"], out["error_count"]), ("rct_1", "0"))
+
     def test_unready_skipped_but_ready_one_still_selected(self):
         self.f.task("tbm_a", "rct_bad", "planned", attempts=None, updated="2026-10-01T00:00:00Z")
         self.f.task("tbm_b", "rct_ok", "planned", updated="2026-10-22T00:00:00Z")
