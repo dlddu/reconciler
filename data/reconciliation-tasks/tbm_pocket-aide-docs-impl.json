@@ -10640,7 +10640,7 @@
   },
   {
     "toBeModelId": "tbm_pocket-aide-docs-impl",
-    "status": "reviewing",
+    "status": "review_rejected",
     "createdAt": "2026-11-04T23:34:20Z",
     "trigger": {
       "source": "version_change",
@@ -10701,6 +10701,12 @@
           "pullRequestUrl": "https://github.com/dlddu/pocket-aide/pull/390",
           "preparedAt": "2026-11-05T00:30:00Z",
           "notes": "1커밋 cf2ab2d · 11파일(api/Sse.kt·ApiClient.postStream·chat 3파일·RootScreen 배선·JVM 테스트 3파일 23건·_impl-map·doc-tracker). 로컬: JDK17 gradlew assembleDebug testDebugUnitTest lintDebug rc=0, check_ledger.py rc=0. base 판정기: 변경 경로 11개 MA 미접촉(exit 0), PR 의 review/manual-approval·judge success. CI(head cf2ab2d): ci-success·Android build + test·emulator·judge·comment-policy ledger·Journey mockup success, backend/iOS/data-model skipped."
+        },
+        "review": {
+          "status": "rejected",
+          "reviewedAt": "2026-12-15T03:36:05Z",
+          "reason": "거부 — PR #390은 열려 있고 head cf2ab2d·1커밋·11파일(+992/−5)·CI(ci-success·Android build + test·emulator·judge·comment-policy·Journey mockup success, backend/iOS/data-model skipped)·MA 미접촉(review/manual-approval success)은 계획과 일치하지만 mergeable=false·mergeable_state=dirty로 main과 충돌한다. main은 PR base(8372914)보다 62커밋 앞선 371c1bc(2026-12-14)이고 11개 파일 중 8개를 이미 건드렸으며, 이번 조각의 산출물(chat 패키지·RootScreen Chat 탭 배선·PlaceholderScreen.kt 삭제)은 #392(b225be3, 2026-11-06 머지)가 다른 경로로 main에 이미 가져왔다. 또한 main의 백엔드는 OpenRouter LLM 대신 session-platform codex 세션으로 바뀌어(backend/internal/llm/openrouter.go 삭제·handlers/chat.go의 text/event-stream 0건·main.go의 OPENROUTER_API_KEY 0건) 이 PR의 SSE 스트리밍·503 안내·OPENROUTER_API_KEY 전제가 성립하지 않는다. 되돌릴 수 없는 지점(머지)인데 현재 상태로 실행되지 않고 검증 지침도 통과하지 않으므로 승인하지 않는다.",
+          "comment": "- [신선도] PR #390은 머지 가능하지 않다 — 실측 mergeable=false·mergeable_state=dirty / 계획 step2 기대 \"open·mergeable\" → 머지 전 상태가 아니므로 승인 불가. main이 PR base(8372914)보다 62커밋 앞섬(371c1bc, 2026-12-14) → PR 브랜치를 현 main 위에 다시 만들어(cherry-pick·rebase) 새 head로 CI를 다시 받고, 계획·지침의 head sha·base 수치를 갱신하라(강제 push 금지).\n- [신선도·갱신] 이번 조각의 결과물은 다른 경로로 이미 main에 있다 — #392(b225be3, 2026-11-06 \"AI 채팅 탭을 session-platform codex 세션에 연결\")가 chat/Chat.kt·chat/ChatScreen.kt·chat/ChatViewModel.kt 를 추가했다. main 실측: chat 패키지 16파일, ui/RootScreen.kt:208 `RootTab.Chat -> ChatScreen(api = auth.api)` 1줄, `PlaceholderScreen(Area.AiChat` 0건, ui/PlaceholderScreen.kt 삭제 → 이번 gap은 이미 닫혔고 계획의 완료 기준 ①②④는 이미 충족된다. 남은 gap(음성·PRD-6·7·9·PRD-4·PRD-8·JRN-keyboard-writing-assist)만으로 새 조각을 계획하고 plan·preparation·executionGuide의 대상 PR·파일 목록을 새로 써라.\n- [기대값 불일치] 목표 계약 — 계획 기대 \"서버에 OPENROUTER_API_KEY 가 없으면 앱은 503 안내를 보인다\"·\"SSE 스트리밍 송수신\"·\"api/Sse.kt·ApiClient.postStream\" / 실측 main: backend/cmd/server/main.go 의 OPENROUTER_API_KEY 0건·llm.New 0건, backend/internal/llm/openrouter.go 삭제(backend/internal/chat/codex.go 로 대체), backend/internal/handlers/chat.go 의 text/event-stream 0건·SSE 0건, android api/Sse.kt 없음·ApiClient.postStream 0건 → 목표 계약을 현행 계약(codex 세션 + 폴링) 기준으로 다시 적고 그 계약에 맞는 구현 계획으로 다시 세워라. #392 본문도 \"기존 OpenRouter 직접 호출은 없앤다 (2026-11-06 사용자 결정)\"이라 명시한다.\n- [기대값 불일치] executionGuide 검증값 — 기대 `grep -n 'chat/ChatScreen.kt' docs/mockups/_impl-map.md` 1줄 / 실측: PR head cf2ab2d 3줄(base 8372914 는 0줄 — PR 이 ChatScreen.kt 행·PlaceholderScreen.kt 행·본문 서술 3줄을 추가), 현 main 2줄 → 지침대로 확인하면 통과하지 않는다. 기대 줄 수를 PR 전체 기준으로 다시 맞추거나 검증 명령을 좁혀라.\n- [범위 밖] \"음성 모드(AC2·3·5)·STT — STT 모델 채택이라는 사람 소유 결정이 선행\"은 (나)로 세웠으나 대상 레포에 열린 `제안:` PR 이 없다(열린 제안 PR 은 #443 채팅 탭 화면 구조 3안, #428 screen-chat-text 구분선·칩 2건뿐 — STT·음성 모델 채택 관련 0건) → (나)가 성립하지 않으므로 (마)로 바꿔 읽지 않고 거부한다. 게다가 PRD-9(docs/product/prd-keyboard-extension.md)에는 이미 \"플랫폼과 음성 입력 경로 (2026-11-05 결정)\" 채택 기록이 있어 \"사람 결정 대기\" 전제 자체가 낡았다. 사람이 정할 결정이면 제안 PR을 열어 남기고, 이미 결정된 항목이면 근거를 대고 (마)로 다시 분류하라.\n- [범위 밖] \"서버 OPENROUTER_API_KEY 주입(사람 작업)\" — 실측 main 백엔드에 OPENROUTER_API_KEY·llm.New 가 없어 이 선행 조건이 존재하지 않는다 → 해당 행을 지우고 현행 계약 기준의 남은 몫으로 다시 적어라.\n- [범위 밖] \"screen-chat-text 의 일자 구분선·답변 아래 액션 칩·PA 아바타\" — 실측 열린 제안 PR #428 은 시각 구분선·「회사 투두로」 칩만 다룬다(PA 아바타 언급 0건, #443 도 아바타 언급 0건) → PA 아바타(및 답변 아래 액션 칩) 몫은 (마)로 다시 분류하거나 담당을 특정해라.\n- [표기] [범위 밖(후속)] 목록의 행마다 사유 표기((가)~(마))와 이어받는 주체가 없다 — 각 행에 사유와 주체를 명시해라(\"세션 삭제\" 행도 사유·주체가 없다)."
         }
       }
     ]
