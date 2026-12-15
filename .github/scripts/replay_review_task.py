@@ -150,8 +150,12 @@ def verdict_of(current: dict | None, attempt_index: int) -> str:
 
 
 def candidates(repo: Path, target: str | None, scan: int):
-    """(claim sha, model_id, task_id) — 최근 점유부터."""
-    for line in git(repo, "log", f"-{scan}", "--format=%H%x09%s", "HEAD").splitlines():
+    """(claim sha, model_id, task_id) — 최근 점유부터.
+
+    scan은 전체 커밋이 아니라 **점유 커밋**의 수다. 감지·계획이 주기 실행되면서 하루 100건 넘게 커밋해, 전체 커밋 수로
+    자르면 며칠 만에 리뷰 이력이 창 밖으로 밀려 후보가 없어졌다(2026-12-09 run 48415695580, 12-15 run 49448390085)."""
+    for line in git(repo, "log", f"-{scan}", "--extended-regexp", r"--grep=^review\(tbm_.*\): claim$",
+                    "--format=%H%x09%s", "HEAD").splitlines():
         sha, _, subject = line.partition("\t")
         m = CLAIM_RE.match(subject)
         if not m:
@@ -236,7 +240,7 @@ def find(repo: Path, target: str | None, scan: int, skipped: list, *, mode: str 
         why = "읽기 토큰이 없어 PR을 조회할 수 없음" if not (lookup and token) else "지금 열린 PR을 가진 후보가 없음"
         raise ReplayError(f"replay-ci-failure 후보 없음 — {why}")
     if first is None:
-        scope = f"지목 {target}" if target else f"최근 {scan}개 커밋"
+        scope = f"지목 {target}" if target else f"최근 점유 {scan}건"
         raise ReplayError(f"replay 후보 없음({scope}의 review claim 커밋 중 조건을 만족하는 것이 없음)")
     rp = make_replay(*first, mode)
     why = "읽기 토큰이 없어 PR 상태를 조회하지 못함" if not (lookup and token) else "머지·종료된 PR 건을 찾지 못함"
@@ -365,7 +369,7 @@ def main(argv: list[str] | None = None, lookup=pr_info) -> int:
     p.add_argument("--mode", choices=MODES, default="merged")
     p.add_argument("--remote", default="origin")
     p.add_argument("--branch", default="main")
-    p.add_argument("--scan", type=int, default=400, help="review claim 커밋을 찾을 최근 커밋 수")
+    p.add_argument("--scan", type=int, default=400, help="후보로 볼 최근 review claim 커밋 수")
     p.add_argument("--max-lookups", type=int, default=20, help="PR 상태를 조회할 후보 수 한도")
     p.add_argument("--token-env", default="", help="PR 조회용 읽기 토큰이 든 환경 변수 이름")
     p.add_argument("--sandbox-root", type=Path, help="GitHub 대역 루트(ci-failure 모드가 seed.json을 둔다)")

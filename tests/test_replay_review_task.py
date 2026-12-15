@@ -72,6 +72,13 @@ class ReplayReviewTaskTest(unittest.TestCase):
             rrt.os.environ.clear()
             rrt.os.environ.update(old)
 
+    def test_scan_counts_claims_not_all_commits(self):
+        # 2026-12-09·12-15: 감지·계획 커밋이 쌓이면 리뷰 점유가 「최근 N개 커밋」 밖으로 밀려 후보가 없어졌다.
+        repo, claim = reviewed_history(self.tmp)
+        for i in range(5):
+            git(repo.path, "commit", "-q", "--allow-empty", "-m", f"detect({MID}/rct_x): {i}")
+        self.assertEqual([c[0] for c in rrt.candidates(repo.path, None, 1)], [claim])
+
     def outputs(self):
         return dict(line.split("=", 1) for line in self.out.read_text().splitlines())
 
