@@ -8602,7 +8602,48 @@
       "reason": "**작업이 필요하다(`action_required`).** definition의 정합 상태(「필요 사유를 댈 수 없는 주석이 없음」)에 미달한 gap이 남아 있고 그 gap을 맡은 열린 형제 task가 없다.\n\n근거(stateSummary 참조): HEAD `556443a`(#405)에서 게이트는 rc=0(R1~R6 위반 0)이지만 원장 판정 칸 `—`가 L 341행/16108줄 · D 5행/179줄 · E 47행/137줄(합계 393행/16424줄)이다. `passes/` 최신은 2026-09-14라 그 이후 유지 목록 0건이고 완료 3행(10줄)도 `passes/` 링크가 없다. 변화 창(#389 `c04dd63`→#405 `556443a` 8커밋)이 만든 것은 원장 신규 8행(전부 `—`)·재측정 12행·`monitor_reclaim.go` 행의 `완료`→`—` 되돌림이며 새 `완료` 행은 0건이다. 같은 창의 바이너리 픽스처 5개 때문에 게이트 미분류가 1→6으로 늘고 게이트 「전체 지문」이 as-is 지문과 달라졌다(원장 전수 규칙이 그 파일을 모른다).\n\n형제 확인(같은 모델 파일 101건 중 52건 비종결): 계획·PR이 있는 열린 형제 41건의 PR을 GitHub API로 확인해 변경 파일 합집합(254파일)을 구했다. 미판정 행 중 170행/6302줄은 어떤 열린 형제 PR도 건드리는 파일을 포함하지 않아 아무도 잡지 않으며, 이번 창 신규 행 중 `monitor_reclaim.go`·`session_work_collect_test.go`·`workload_pod_profile_test.go`·`stored_format_test.go` 5개·`session_work_completion_test.go`도 미소유다.\n\n적용 기준: definition 「정합 상태 = 필요 사유를 댈 수 없는 주석 없음」·「유지는 기록으로 끝난다」, 대상 레포 정책 `docs/comment-policy/README.md` 「판정 절차」, 판정 슬라이스 400줄 예산. 자동 해소 유예(recheckAfter) 해당 없음 — 열 PR 41건이 모두 머지돼도 170행/6302줄은 남으므로 해소는 작업 슬라이스를 요구한다.\n\n반대 방향 근거(definition 규칙과 충돌하지 않는 것): 게이트 rc=0·R1~R6 위반 0·등재 전수(L 457/457·D 5/5·E 47/47)·unparsed=0이므로 격차는 등재 누락이 아니라 판정·기록의 잔여다. 정책은 README·ledger·passes 세 역할로 분리돼 definition과 어긋나지 않고 to-be도 `absent`가 아니다. 「큰 격차는 예상된 것」은 작업 불필요의 근거가 아니다.",
       "assessedAt": "2026-12-13T07:25:33Z"
     },
-    "updatedAt": "2026-12-15T12:47:39Z"
+    "updatedAt": "2026-12-15T12:47:39Z",
+    "attempts": [
+      {
+        "plan": {
+          "summary": "**접근과 그 이유.** 이 모델의 to-be 는 `docs/comment-policy/` 트리 해시(HEAD `6ab8665` 기준 `5db1b466…`)이고 as-is 는 주석 지문(`ddc60db2…`)이다. 감지가 남긴 gap 은 ① 「필요성 시험을 한 번도 받지 않은 주석」과 ② 「유지 사유가 기록되지 않은 `완료` 행」이고, 여기에 ③ 「게이트의 전체 지문이 모델 as-is 지문과 다르다」는 규칙 불일치가 얹혀 있다. 이번 방향은 **주석 수정 + 문서 정정**(원장·패스 상세·정책 본문)이고, 그 외에는 손대지 않는다 — 주석 삭제는 되돌릴 수 있어도 지워진 지식은 어디에도 남지 않으므로, 필요성 시험을 통과한 주석은 남기고 그 사유를 `passes/` 에 기록하는 쪽이 되돌림 가능성을 보존한다. 게이트 규칙 불일치(③)는 **정책 본문에 `comment-scope-exclude` 블록을 채우는 것**으로 닫는다 — 제외 규칙은 대상 레포가 소유해야 범위가 레포 성장을 따라가고(정의 「범위 (고정부)」), 데이터 plane이 PR로 끝낼 수 있는 유일한 자리이기 때문이다.\n\n**이번 시도의 범위와 완료 기준.** 범위는 **JS 러너 표면**이다 — L 표면 `data-plane/codex-runner/` 5행 198줄 + `tools/journey-prototype.test.mjs` 2행 60줄(L 56줄 + E 4줄) = **7행 258줄**(판정 전 실측). 같은 표면의 나머지 `data-plane/claude-runner/*` 227줄은 열린 형제 task 가 이미 맡고 있어(아래 (가)) 겹치지 않는다. 이 7행은 정의 「판정 슬라이스」의 400줄 예산 안에 들어간다.\n\n완료 기준(머지 후 참이 될 값):\n- ✅ `docs/comment-policy/ledger.md` 의 이번 7행이 판정 칸 `완료` 이고 각 행의 줄 수·지문이 실측과 같다(게이트 R2 통과).\n- ✅ `docs/comment-policy/passes/2026-12-15-js-runner-comment-slice.md` 에 **유지 251줄의 필요 사유가 한 문장씩** 적혀 있고, **제거 7줄의 근거가 좌표로** 적혀 있다(「유지는 기록으로 끝난다」).\n- ✅ `passes/` 링크가 없던 `완료` 3행이 `—` 로 되돌려져 있다.\n- ✅ 게이트 `scripts/check_comment_policy.py` 가 rc=0 이고 「미분류 1파일」이다 — 바이너리 픽스처 5개가 미분류에서 빠져나갔다.\n- ✅ **게이트 「전체 지문」과 모델 as-is 지문이 바이트 동일**하다 — ③ 규칙 불일치가 닫힌다.\n- ⚠️ 미판정 잔여 전체는 닫히지 않는다 — 아래 (다) 잔여 참조. 이 task 는 전체 정합 상태 달성이 아니다.\n\n**gap 대조표**\n\n| 항목 | 출처 | 처리 | 근거 |\n| --- | --- | --- | --- |\n| 원장 미판정 행 — L 365행/16965줄 · D 6행/190줄 · E 47행/137줄 (합계 418행/17292줄, HEAD `6ab8665` 실측) | `stateSummary.gap` · `assessment.reason` | 닫음 — steps[].seq 2 (이번 슬라이스 7행 258줄) + 나머지는 범위 밖 (다) | 정의 「판정 슬라이스」: 「판정 칸이 `완료`가 아닌 행을 파일 공유로 묶은 덩어리 단위로, 주석 **400줄**까지 채워 가져간다. 덩어리 하나가 예산을 넘으면 그 덩어리만 가져간다.」 |\n| `passes/` 최신이 2026-09-14 이후 유지 목록 0건 | `stateSummary.gap` · `assessment.reason` | 닫음 — steps[].seq 2 | 정의 「판정 규칙」: 「**유지는 기록으로 끝난다.** 남기는 주석(또는 같은 사유를 공유하는 묶음)마다 사유 한 문장을 그 패스의 `passes/` 유지 목록에 적는다. 사유를 적지 않은 유지는 판정 완료가 아니다.」 → 유지 251줄의 사유를 `passes/2026-12-15-js-runner-comment-slice.md` 에 남긴다 |\n| `완료` 3행(10줄)의 결과 칸에 `passes/` 링크 0건 — `control-plane/internal/adapter/k8s/workload_pod.go` · `control-plane/internal/service/workload_pod.go` · `data-plane/cmd/agent/monitor_reclaim_test.go` | `stateSummary.gap` | 닫음 — steps[].seq 2 | 같은 「유지는 기록으로 끝난다」 — 사유를 남기지 않은 유지는 판정 완료가 아니다. 근거가 확인될 때까지 판정 칸을 `—` 로 되돌린다 |\n| 바이너리 픽스처 5개로 게이트 미분류 1→6, 게이트 「전체 지문」 ≠ as-is 지문 | `stateSummary.gap` · `assessment.reason` | 닫음 — steps[].seq 1 | 대상 레포 `docs/comment-policy/README.md` 「범위 밖」의 `comment-scope-exclude` 블록이 ③ 부류(테스트 픽스처 데이터) 전용 자리다. 블록 2줄로 5개 픽스처를 덮어 미분류 6→1, 게이트 전체 지문과 as-is 지문을 일치시킨다 |\n| `scripts/e2e/pocket-aide.Dockerfile` 미분류(언어군 표 빈틈) | `stateSummary.gap` + 대상 레포 `docs/comment-policy/README.md` 「범위 밖」 | 범위 밖 (라) — reconciler control plane | 대상 레포 문서 원문: 「미분류 파일 `scripts/e2e/pocket-aide.Dockerfile` 은 제외가 아니라 **언어군 표의 빈틈**이다 … 고쳐야 할 곳은 **템플릿의 언어군 표**다.」 템플릿 「언어군 (고정부)」는 control plane 소관이라 대상 레포 PR로 고칠 수 없다 — **선행**: reconciler 템플릿의 언어군 표에 `Dockerfile[^/]*` basename 패턴 보강 커밋, **주체**: reconciler control plane |\n| `data-plane/claude-runner/*` 227줄 (L 160+34 · E 33) | `assessment.reason` (형제 확인) | 범위 밖 (가) — `rct_20261104-0006` | 같은 모델의 **열린** 형제 task `rct_20261104-0006`(status `approved`, PR https://github.com/dlddu/session-platform/pull/317)가 `data-plane/claude-runner/lib.mjs`·`runner.mjs`·`runner.test.mjs` 를 이미 변경 파일로 든다 — 이번 PR 과 겹치면 같은 파일에 두 판정이 충돌한다 |\n| 나머지 미소유 미판정 잔여 (L 355행/16716줄 · D 6행/190줄 · E 45행/133줄) | `assessment.reason` (형제 확인: 미소유 170행/6302줄 중 이번 슬라이스 7행/258줄을 제외한 잔여) | 범위 밖 (다) — 정의 「판정 슬라이스」 | 정의 원문: 「판정 칸이 `완료`가 아닌 행을 파일 공유로 묶은 덩어리 단위로, 주석 **400줄**까지 채워 가져간다.」 — 400줄 예산이 남긴 몫은 다음 판정 슬라이스가 가져간다. 이번 조각은 **JS 러너 표면**에서 잘랐다 (codex-runner 5행 + 여정 프로토타입 2행 = 7행 258줄) |\n| 정의 「정합 상태 = 필요 사유를 댈 수 없는 주석 없음」 전체 | `assessment.reason` (정의 「무엇이 '맞는 상태'인가 (SSOT)」) | 범위 밖 (다) — 정의 「판정 슬라이스」 | 정의가 정한 분할 규칙(400줄 슬라이스)에 따라 이번 task 는 한 덩어리만 가져간다. 나머지 잔여는 위와 동일하게 다음 판정 슬라이스로 이어진다 |\n| `trigger`/`createdAt`/`stateSummary`/`assessment`/`id`/`toBeModelId` | 계획 단계 규칙 | 건드리지 않음 | 「건드리지 않는 것」 목록 — append-only 시도 항목만 붙인다 |\n\n**범위 밖**\n\n- `data-plane/claude-runner/*` 227줄 — **(가) 다른 주체가 이미 맡음** — `rct_20261104-0006`(status `approved`, PR #317)가 해당 3개 파일을 변경 파일로 든다. 같은 모델의 열린 형제이며, 그 파일들의 판정 주체는 그 형제다.\n- `scripts/e2e/pocket-aide.Dockerfile` (언어군 표 빈틈) — **(라) 대상 레포 밖 선행 조건** — 선행: reconciler `templates/comment-necessity.tbm.md` 「언어군 (고정부)」의 `Dockerfile[^/]*` basename 패턴 보강 커밋 / 주체: reconciler control plane.\n- 미판정 잔여 전체 (L 355행/16716줄 · D 6행/190줄 · E 45행/133줄) — **(다) 정의의 슬라이스·분할 규칙** — 정의 「판정 슬라이스」의 400줄 예산이 남긴 몫이며, 다음 판정 슬라이스가 가져간다(감지 단계가 현재 상태를 재판정해 새 task 로 잇는다).\n",
+          "riskLevel": "medium",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "PR head 를 체크아웃해 `python3 scripts/check_comment_policy.py` 를 돌려 원장·패스 상세가 게이트의 대조 대상인지(바이너리 픽스처 5개가 미분류에서 빠졌는지) 확인한다.",
+              "expectedOutcome": "rc=0 · `OK: 규칙 R1~R6 위반 없음 — 판정 대상 주석 16970줄 / 481파일 (Go 소스 9442 · Go 테스트 5119 · TypeScript 248 · 기타 2161) · L 판정 완료 247줄(1.5%) / 6행 · 미판정 16723줄 / 362행 · 등재 파일 L 481 / 481 · D 6 / 6 · E 47 / 47 · R6 스캔 21파일 2236줄 · 미분류 1파일` · 둘째 줄 `D 판정 완료 0줄(0.0%) / 0행 · 미판정 190줄 / 6행 · E 판정 완료 4줄(2.9%) / 1행 · 미판정 133줄 / 46행` · `전체 지문: f90e869e954e62c7013b9d5637b61ca3358ae785a7efeb4a095eef1213a0ce37`"
+            },
+            {
+              "seq": 2,
+              "action": "같은 트리에서 모델 as-is versionScript 를 실행해 게이트 「전체 지문」과 모델 as-is 지문이 바이트 같은지 확인한다(③ 규칙 불일치의 해소 증거).",
+              "expectedOutcome": "`lines=16970 files=481 unclassified=1 / docstring=190/6 eol=137/47 unparsed=0 → f90e869e954e62c7013b9d5637b61ca3358ae785a7efeb4a095eef1213a0ce37` — **게이트 「전체 지문」과 바이트 동일**"
+            },
+            {
+              "seq": 3,
+              "action": "변경 경로를 수동 승인 판정기에 넣어 이 PR 이 사람 승인 대상인지 확인한다.",
+              "expectedOutcome": "`python3 scripts/review-policy/judge.py --policy docs/review-policy.md` rc=0 · `수동 승인 케이스 미접촉 (7 경로)` — 사람 승인 대상 아님"
+            },
+            {
+              "seq": 4,
+              "action": "원장 7행의 갱신(줄 수·지문·판정 칸 `완료`)과 되돌림 3행(`—`)이 실측과 맞는지 게이트 R2 로 확인한다.",
+              "expectedOutcome": "R2 위반 0건 · 이번 7행: lib.mjs 85줄/`fa4ce0c6b2f4` · runner.mjs 63줄/`8c1889540dae` · runner.test.mjs 24줄 · surface-check.mjs 13줄 · surface.mjs 8줄/`5326674a2811` · journey-prototype.test.mjs L 54줄/`83b32a69ee23` · E 4줄 — 되돌림 3행의 판정 칸이 `—`"
+            },
+            {
+              "seq": 5,
+              "action": "`docs/comment-policy/passes/2026-12-15-js-runner-comment-slice.md` 의 제거 목록·유지 목록이 「유지는 기록으로 끝난다」를 채우는지 확인한다.",
+              "expectedOutcome": "제거 목록 6항목(파일·주석·유형·이미 말하는 곳 좌표) · 유지 목록 7묶음 251줄(필요 사유 한 문장씩) · 게이트 R5 통과"
+            },
+            {
+              "seq": 6,
+              "action": "PR 을 머지하고 main 에서 게이트와 모델 as-is versionScript 를 다시 돌려 「완료」 행과 지문 일치가 머지 뒤에 참인지 확인한다.",
+              "expectedOutcome": "main 에서 rc=0 · `L 판정 완료 247줄 / 6행` · `E 판정 완료 4줄 / 1행` · `미분류 1파일` · 게이트 「전체 지문」 = 모델 as-is 지문 · to-be(`docs/comment-policy/` 트리 해시) 값이 바뀐다"
+            }
+          ],
+          "plannedAt": "2026-12-15T13:08:23Z"
+        }
+      }
+    ]
   },
   {
     "id": "rct_20261214-0001",
