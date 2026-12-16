@@ -197,7 +197,7 @@ plugin-marketplace의 `plugins/reconciler-data-plane`에 PR로 올린다(0.5.0~)
 
 | 워크플로 | 트리거 | 하는 일 |
 | --- | --- | --- |
-| `reconciler-work-review.yml` (운영 리뷰) | 수동 | 러너가 `planned` 한 건을 **점유**(`claim_review_target.py`, `planned → reviewing`)한 뒤 plugin-marketplace의 고정 스킬(`plugins/reconciler-data-plane`의 `reconciler-work-review`)로 승인/거부를 판정한다. 결과 점검기(`check_review_result.py`)로 계약을 확인하고 `work-review-result` 아티팩트를 남긴다. 대상이 없으면 MCP·mcode를 띄우지 않는다. mcode가 재시도 가능한 오류로 끝났거나 판정 없이 멈췄으면(도구 호출이 글자로 나간 경우 등) 같은 세션을 최대 3번, 합쳐 70분 안에서 이어 돌린다(`planner_retry_verdict.py --claim-status reviewing`, `work-review-resume-prompt.md`). 그래도 판정 없이 끝난 점유는 `Release unfinished claim`이 `planned`로 되돌린다. 점유·판정 커밋은 기본 브랜치에 push된다. |
+| `reconciler-work-review.yml` (운영 리뷰) | k3s CronWorkflow(매시 7분 UTC, 판정할 대상이 있을 때만) + 수동 | 러너가 `planned` 한 건을 **점유**(`claim_review_target.py`, `planned → reviewing`)한 뒤 plugin-marketplace의 고정 스킬(`plugins/reconciler-data-plane`의 `reconciler-work-review`)로 승인/거부를 판정한다. 결과 점검기(`check_review_result.py`)로 계약을 확인하고 `work-review-result` 아티팩트를 남긴다. 대상이 없으면 MCP·mcode를 띄우지 않는다. mcode가 재시도 가능한 오류로 끝났거나 판정 없이 멈췄으면(도구 호출이 글자로 나간 경우 등) 같은 세션을 최대 3번, 합쳐 70분 안에서 이어 돌린다(`planner_retry_verdict.py --claim-status reviewing`, `work-review-resume-prompt.md`). 그래도 판정 없이 끝난 점유는 `Release unfinished claim`이 `planned`로 되돌린다. 점유·판정 커밋은 기본 브랜치에 push된다. |
 | `reconciler-work-review-skill-build.yml` (스킬 빌드) | 수동만 | 아래 generate → validate → test → report. |
 
 
@@ -207,6 +207,11 @@ plugin-marketplace의 `plugins/reconciler-data-plane`에 PR로 올린다(0.5.0~)
 | validate | `validate_generated_skill.py --profile work-review` — 형식·계약 커버리지(`reviewing`·`approved`·`review_rejected`·`cancelled`·`manualApproval`·`attempts`·`review(...)` 커밋 등)·금지 패턴(commit status 쓰기·PR 머지 포함)·보조 스크립트 문법. | `work-review-validation` |
 | test | 시나리오 matrix — `live`(운영 `planned` 그대로), `replay`(머지·종료된 PR 건을 점유 직전 `planned`로 되돌림), `replay-ci-failure`(열린 PR 건을 되돌려 대역 PR + CI 실패로). 러너 점유(`claim_review_target.py`, `planned → reviewing`) → 생성 스킬 판정(`work-review-run-prompt.md`) → 결과 점검(`check_review_result.py`). | `work-review-test-<시나리오>` |
 | report | 위 결과를 하나로 모은다 — `skill/`, `validation/`, `test/<시나리오>/reviewed-task.json`·점검 보고·결과 diff·mcode 최종 보고, `README.md` 요약. | `work-review-build-result` |
+
+**주기 실행**: flux-cd-apps의 CronWorkflow(`apps/reconciler-trigger`의 `reconciler-work-review-hourly`, 매시 7분 UTC)가 reconciler
+main의 `select_review_target.py`를 읽기 전용으로 돌려 판정할 `planned`가 있을 때만 이 워크플로를 `source=k3s-cron`으로 dispatch 한다(실행 제목
+「Reconciler · Work Review (k3s-cron)」). `circuit-breaker` job이 그 실행이 `FAILURE_THRESHOLD`(3)번 연속 실패하면 이 워크플로를 끄고
+PocketAide로 알린다(알림은 이 워크플로 OIDC 규칙에 `pocket_aide_notification_send`가 있어야 간다). 주기를 멈추려면 그 CronWorkflow를 suspend 한다.
 
 **샌드박스 원격 — 드라이런이 아니다.** test job은 reconciler 체크아웃의 `origin`(fetch·push)을 러너 로컬 bare 레포로 바꾼다.
 러너 점유와 스킬의 `pull --rebase`·push는 운영과 똑같이 돌고, 닿는 곳만 그 bare 레포다. 스킬에는 드라이런 분기가 없고(검증기가
