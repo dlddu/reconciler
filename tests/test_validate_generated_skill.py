@@ -256,7 +256,7 @@ REVIEW_BODY = """
 2. 대상 레포 `rules/branches`의 required status를 본다. 사람 승인 status를 붙이지 않는다.
 3. `attempts` 마지막 항목에 `review`(`reviewedAt`·`reason`)를 쓰고 `schemas/reconciliation-task.schema.json`으로 jsonschema 검증.
 4. 승인이면 `approved`(필요하면 `manualApproval`), 거부면 `review_rejected`, 연속 3회 거부면 `cancelled`(커밋 `cancel after repeated rejection`).
-8. 계획이 적은 기대값을 실측과 대조하고, 하나라도 다르면 거부한다.
+8. 계획이 적은 기대값을 실측과 대조하고, 취지가 맞는 차이는 「허용한 차이」로 적는다.
 5. `data/reconciliation-tasks/<model>.json` 커밋 `review(<tbm>/<rct>): approved` → `git pull --rebase` 후 push.
 6. 판정 후 lock을 놓는다 — reviewing으로 남기지 않는다. PR을 머지하지 않는다. 스키마는 수정하지 않는다.
 7. `reason`은 2~4문장으로 쓴다.
@@ -265,7 +265,7 @@ REVIEW_BODY = """
 11. 수동 승인 대상이라는 것은 범위 밖 사유((라))가 아니다 — 그 사유로 뺀 행은 거부한다.
 12. (다)는 인용만이 아니라 정의가 정한 크기·예산을 계획이 실제로 채웠는지 실측한다.
 13. (가)는 지목한 형제의 계획 대조표에서 그 항목이 닫음인지 본다 — 범위 밖으로 둔 것이면 떠넘김이라 거부한다.
-14. 주의사항이나 설명 문장에 적힌 수치도 기대값이다 — 실측과 다르면 거부한다.
+14. 주의사항이나 설명 문장에 적힌 수치도 기대값이다 — 빠짐없이 대조한다.
 15. push는 체크아웃에 설정된 자격 증명으로 한다. reconciler용 토큰을 발급받지 않는다.
 """
 
@@ -326,8 +326,10 @@ class ValidateWorkReviewProfileTest(unittest.TestCase):
 
     def test_descriptive_figures_and_push_credentials_are_required(self):
         # 2026-12-15 run 49442951397: 주의사항 수치 불일치를 승인했고, reconciler 쓰기 토큰을 발급받아 push했다.
-        rep = self.write(body=REVIEW_BODY.replace("14. 주의사항이나 설명 문장에 적힌 수치도 기대값이다 — 실측과 다르면 거부한다.\n", ""))
+        rep = self.write(body=REVIEW_BODY.replace("14. 주의사항이나 설명 문장에 적힌 수치도 기대값이다 — 빠짐없이 대조한다.\n", ""))
         self.assertTrue(any("주의사항에 적힌 수치" in e for e in rep.errors))
+        rep = self.write(body=REVIEW_BODY.replace("취지가 맞는 차이는 「허용한 차이」로 적는다", "다르면 거부한다"))
+        self.assertTrue(any("허용한 차이" in e for e in rep.errors))
         rep = self.write(body=REVIEW_BODY.replace(" reconciler용 토큰을 발급받지 않는다.", ""))
         self.assertTrue(any("체크아웃 자격 증명" in e for e in rep.errors))
 
