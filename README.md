@@ -197,7 +197,7 @@ plugin-marketplace의 `plugins/reconciler-data-plane`에 PR로 올린다(0.5.0~)
 
 | 워크플로 | 트리거 | 하는 일 |
 | --- | --- | --- |
-| `reconciler-work-review.yml` (운영 리뷰) | 수동 | 러너가 `planned` 한 건을 **점유**(`claim_review_target.py`, `planned → reviewing`)한 뒤 plugin-marketplace의 고정 스킬(`plugins/reconciler-data-plane`의 `reconciler-work-review`)로 승인/거부를 판정한다. 결과 점검기(`check_review_result.py`)로 계약을 확인하고 `work-review-result` 아티팩트를 남긴다. 대상이 없으면 MCP·mcode를 띄우지 않는다. mcode가 재시도 가능한 오류로 끝났거나 판정 없이 멈췄으면(도구 호출이 글자로 나간 경우 등) 같은 세션을 최대 3번, 합쳐 50분 안에서 이어 돌린다(`planner_retry_verdict.py --claim-status reviewing`, `work-review-resume-prompt.md`). 그래도 판정 없이 끝난 점유는 `Release unfinished claim`이 `planned`로 되돌린다. 점유·판정 커밋은 기본 브랜치에 push된다. |
+| `reconciler-work-review.yml` (운영 리뷰) | 수동 | 러너가 `planned` 한 건을 **점유**(`claim_review_target.py`, `planned → reviewing`)한 뒤 plugin-marketplace의 고정 스킬(`plugins/reconciler-data-plane`의 `reconciler-work-review`)로 승인/거부를 판정한다. 결과 점검기(`check_review_result.py`)로 계약을 확인하고 `work-review-result` 아티팩트를 남긴다. 대상이 없으면 MCP·mcode를 띄우지 않는다. mcode가 재시도 가능한 오류로 끝났거나 판정 없이 멈췄으면(도구 호출이 글자로 나간 경우 등) 같은 세션을 최대 3번, 합쳐 70분 안에서 이어 돌린다(`planner_retry_verdict.py --claim-status reviewing`, `work-review-resume-prompt.md`). 그래도 판정 없이 끝난 점유는 `Release unfinished claim`이 `planned`로 되돌린다. 점유·판정 커밋은 기본 브랜치에 push된다. |
 | `reconciler-work-review-skill-build.yml` (스킬 빌드) | 수동만 | 아래 generate → validate → test → report. |
 
 
