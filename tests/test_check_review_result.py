@@ -172,7 +172,19 @@ class CheckReviewResultTest(unittest.TestCase):
             return any("실측 불일치" in w for w in self.check().warnings)
 
         self.assertTrue(warned("승인 — 다만 실행 지침의 6개 페이지 설명은 실측과 다르다(5개)."))
+        self.assertFalse(warned("승인. 허용한 차이: 기대 6개 페이지 / 실측 5개 — diff가 계획과 같아 실측과 다르더라도 결과는 같다."))
         self.assertFalse(warned("승인 — 기대값은 모두 실측과 일치한다. base가 1커밋 뒤처졌으나 겹치는 파일 없음."))
+
+    def test_zero_mismatch_claim_with_listed_differences_warns(self):
+        # run 49467033165: reason은 「불일치 0건」, comment에는 기대 0건 / 실측 1건.
+        def warned(reason, comment):
+            review = {**APPROVE, "status": "rejected", "reason": reason, "comment": comment}
+            self.repo.commit({MID: [judged("review_rejected", review)]}, f"review({MID}/{TID}): rejected")
+            return any("빼고 셌는지" in w for w in self.check().warnings)
+
+        self.assertTrue(warned("기대값 대조는 불일치 0건이다.", "- 기대 … 그 문자열 0건 / 실측 … 1건"))
+        self.assertFalse(warned("기대값 차이 1건은 허용한 차이다.", "- 기대 … 그 문자열 0건 / 실측 … 1건"))
+        self.assertFalse(warned("기대값 대조는 불일치 0건이다.", "- 이어받는 주체를 다시 정하라."))
 
     def test_main_writes_task_and_report(self):
         self.repo.commit({MID: [judged("approved", APPROVE)]}, f"review({MID}/{TID}): approved")
