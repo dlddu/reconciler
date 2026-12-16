@@ -10,6 +10,7 @@
 
 ## 검증 품질
 - check마다 실제로 실행한 명령과 관측값을 `detail`에 적는다. 실행하지 않은 결과, 추정한 결과를 적지 않는다.
+- 첫 step 전에 마지막 attempt의 `review.reason`에서 「허용한 차이」를 모두 뽑아, 어느 step·check의 기대값을 바꾸는지 적어 두고 시작한다.
 - 관측에 실패한 check는 `passed`로 두지 않는다. 재시도로 해결되지 않으면 `failed`와 그 사유를 남긴다.
 - `asIsVersionAfter`는 러너와 같은 계약으로 잰다(`.github/scripts/select_drift_target.py`의 `script_env`·`VersionComputer`): 허용목록 환경만 넘기고, 데이터 소스의 새 체크아웃에서 돌린다. 재지 못하면 `null`로 두고 이유를 check detail에 적는다.
 
