@@ -34,6 +34,7 @@
 7. **검증 후 쓰기.** 쓰기 전에 task 레코드를 `schemas/reconciliation-task.schema.json`으로 검증한다(python `jsonschema`). 통과하지 않으면 쓰지 않는다.
 8. **커밋.** 메시지는 `execute(<toBeModelId>/<taskId>): run`(실행 기록) → `execute(<toBeModelId>/<taskId>): verify`(검증·종료 상태), 단계마다 개별 커밋.
 9. **push.** 커밋마다 `git pull --rebase` 후 push한다. 다른 작업자의 커밋이 먼저 들어와 거절되면 `pull --rebase` 후 다시 push한다.
+   - **reconciler push는 체크아웃에 이미 설정된 자격 증명을 그대로 쓴다** — `git push`만 하면 된다. 자격 증명은 `http.https://github.com/.extraheader`에 있어 `credential.*` 설정이나 환경 변수로는 보이지 않는다. 안 보인다고 **reconciler용 토큰을 발급받지 않는다**. push가 인증 오류로 거절되면 다른 토큰을 구하지 말고 중단하고 보고한다.
 
 ## 도구
 MCP 서버 `k3s`의 `github_app_installation_token`(대상 레포 — 읽기는 `contents:read`, 머지할 때만 그 레포 한정 write), `resource_list`/`resource_get`/`resource_patch` 등(쿠버네티스 직접 액션·관측). 실행 환경에 MCP가 없으면 plan·preparation에 적힌 위치만 쓴다.
