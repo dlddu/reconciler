@@ -266,6 +266,8 @@ REVIEW_BODY = """
 12. (다)는 인용만이 아니라 정의가 정한 크기·예산을 계획이 실제로 채웠는지 실측한다.
 13. (가)는 지목한 형제의 계획 대조표에서 그 항목이 닫음인지 본다 — 범위 밖으로 둔 것이면 떠넘김이라 거부한다.
 14. 주의사항이나 설명 문장에 적힌 수치도 기대값이다 — 빠짐없이 대조한다.
+16. main이 움직였으면 현재 main에 PR을 합친 트리에서 완료 기준을 하나씩 다시 잰다.
+17. 형제가 (가)로 다시 넘겼으면 거기 적힌 형제를 따라가 실제 맡은 task를 reason에 적는다.
 15. push는 체크아웃에 설정된 자격 증명으로 한다. reconciler용 토큰을 발급받지 않는다.
 """
 
@@ -332,6 +334,13 @@ class ValidateWorkReviewProfileTest(unittest.TestCase):
         self.assertTrue(any("허용한 차이" in e for e in rep.errors))
         rep = self.write(body=REVIEW_BODY.replace(" reconciler용 토큰을 발급받지 않는다.", ""))
         self.assertTrue(any("체크아웃 자격 증명" in e for e in rep.errors))
+
+    def test_moved_main_and_sibling_chain_are_required(self):
+        # 2026-12-16 run 49698477040
+        rep = self.write(body=REVIEW_BODY.replace("16. main이 움직였으면 현재 main에 PR을 합친 트리에서 완료 기준을 하나씩 다시 잰다.\n", ""))
+        self.assertTrue(any("완료 기준 재측정" in e for e in rep.errors))
+        rep = self.write(body=REVIEW_BODY.replace("17. 형제가 (가)로 다시 넘겼으면 거기 적힌 형제를 따라가 실제 맡은 task를 reason에 적는다.\n", ""))
+        self.assertTrue(any("따라감" in e for e in rep.errors))
 
     def test_review_checks_definition_slice_size(self):
         rep = self.write(body=REVIEW_BODY.replace("12. (다)는 인용만이 아니라 정의가 정한 크기·예산을 계획이 실제로 채웠는지 실측한다.\n", ""))
