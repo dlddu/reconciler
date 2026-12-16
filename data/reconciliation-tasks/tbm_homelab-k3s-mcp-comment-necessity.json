@@ -21249,6 +21249,41 @@
             }
           ]
         }
+      },
+      {
+        "reason": "failed",
+        "plan": {
+          "summary": "## 접근과 그 이유\n\n직전 시도(from_status=`failed`)는 docstring 표면 6행 372줄을 필요성 시험으로 판정해 PR #317(head `fd73b17`, base `7637def`)에 올렸으나 머지 직전에 두 가지가 막혔다 — (1) required check `ci passed` 가 `integration tests` 의 `resource_generic_sc5.py::test_resource_generic_ac5_previous_returns_the_terminated_instance` 실패로 failure 가 되었고, (2) required status `review/manual-approval` 이 새 head 에 붙지 않았다. 그래서 이번 시도는 **판정 대상을 새로 늘리지 않고**, 이미 판정해 둔 6행을 현재 main 위에서 다시 재검증한 뒤 **같은 PR #317** 로 머지를 성립시키는 재작업이다.\n\n두 실패의 성격이 다르다는 것이 이번 접근의 근거다.\n\n- **sc5 실패는 경합이다.** 이번 PR 이 건드리지 않은 파일(`tests/integration/resource_generic_sc5.py`, crashloop 픽스처 `tests/k8s/kind/test-deployment.yaml`)에서 난 k8s API 수준 오류다 — `previous terminated container \"boom\" in pod \"crashloop-fixture-64b858dcd4-dt294\" not found` 는 kubelet 이 직전 컨테이너 인스턴스를 이미 회수했을 때 나는 오류다. 2026-12-14 head `5fe73905`(PR #363)·2026-12-16 head `7f53ce20`(PR #361)·`cedd6f45`(PR #318)·`f449e467`(PR #345)) 의 **같은 잡은 전부 success** 였다. 그래서 head 를 새로 만들어 CI 를 다시 돌리게 한다(직전 시도가 재실행을 거부한 것은 sc2 flake 만을 예외로 인정했기 때문이다 — 이번에는 그 근거를 실측으로 갖는다).\n- **`review/manual-approval` 은 판정기가 붙이는 status 다.** 그런데 `.github/workflows/review-policy.yml`(`pull_request_target`)이 **2026-12-03 이후 저장소 전체에서 `startup_failure`** 이다 — 잡이 하나도 시작되지 않아(#345·#347·#348…#363 전부 동일, head 의 commit status 목록이 비어 있음) status 를 붙일 주체가 없다. 이 워크플로 파일은 App 설치 토큰으로 고칠 수 없다(`workflows` 권한 부재). 그래서 이 status 는 저장소 소유자의 수동 승인 경로(`docs/review-policy.md` 「사람 승인」)로만 채워진다.\n\n판정 범위 자체는 정의 「판정 슬라이스」의 400줄 예산 안에서 이미 6행 372줄로 확정돼 있고 리뷰가 승인한 내용과 동일하다. 이번 시도에서 범위를 넓히지 않는다.\n\n## 이번 시도의 범위와 완료 기준\n\n**범위** — docstring 표면 6행(원장 기준 372줄 → 판정 후 317줄):\n`_helpers.py` 묶음 193→165줄 · `approval_gate_sc3` 29→26줄 · `approval_gate_sc5`·`_injector` 84→67줄 · `approval_gate_sc6` 묶음 41→34줄 · `session_create_sc1` 묶음 17→17줄 · `pocket_aide_notification_send_sc3` 8→8줄. PR #317 재사용(새 PR 없음).\n\n**완료 기준 (머지·반영 후 참이 되는 것)**\n1. 위 6행의 원장 판정 축이 `완료`이고, 남긴 주석마다 필요 사유 한 문장이 `docs/comment-policy/passes/2026-11-04-necessity-slice-rct-20261104-0006.md` 의 유지 목록에 적혀 있다.\n2. PR #317 이 머지되어 **머지된 main** 의 해당 6행이 `완료`이고 행의 줄 수·지문이 실측과 같다(원장 불변식).\n3. 머지된 main 에서 `scripts/check_comment_policy.py` 가 `OK: 규칙 R1~R15 위반 없음`, `scripts/check_doc_inventory.py` 가 `OK: D1~D4 위반 없음`, `scripts/check_mock_policy.py` 가 `OK: 규칙 R1~R7 위반 없음` 을 낸다.\n4. 머지된 main 의 CI 가 초록이다.\n\n범위 밖 행(줄 끝 9행 · `.github/workflows/ci.yml` 1행 · 남은 docstring 5행)은 이번 완료 기준이 주장하지 않는다.\n\n## gap 대조표\n\n| 항목 | 출처 | 처리 | 근거 |\n| --- | --- | --- | --- |\n| 미판정 docstring 11행 724줄 가운데 6행 372줄(`_helpers.py` 묶음 193→165 · `approval_gate_sc3` 29→26 · `approval_gate_sc5`·`_injector` 84→67 · `approval_gate_sc6` 묶음 41→34 · `session_create_sc1` 묶음 17→17 · `pocket_aide_notification_send_sc3` 8→8) | `stateSummary.gap` · `assessment.reason` | **닫음 — steps[].seq 1·2** | PR #317(open) head `fd73b17`·16파일(+62/−100)·원장 6행 `완료`·passes 유지 목록에 사유 있음·로컬 게이트 3종 rc=0 |\n| 같은 11행 가운데 `github_commit_status_sc3` 묶음 12줄 | `stateSummary.gap` | **범위 밖 (다)** — 정의 「판정 슬라이스」 | main 이 이 행을 19줄 `3d6f6f66c9e3` → 12줄 `3d6b0520b95d` 로 다시 써 직전 판정 근거가 사라졌다 — 게이트 R11 \"재판정으로 지문이 움직였으면 그 판정은 낡은 것이므로 칸을 `—` 로 되돌리고 새 내용을 다시 물을 것\". 정의 「판정 슬라이스」 \"예산보다 작게 끝내려면 그 사유(남은 대상이 없음, 파일이 겹치는 열린 PR 등)를 계획에 적는다\" — 다음 판정 슬라이스가 가져간다 |\n| 같은 11행 가운데 나머지 5행 352줄(`aws_config_get_sc1` 묶음 108줄 · `opensearch_document_delete_sc1` 묶음 74줄 · `session_list_sc1` 묶음 123줄 · `run_all.py` 묶음 28줄 · `github_commit_status_sc3` 묶음 19줄) | `stateSummary.gap` | **범위 밖 (다)** — 정의 「판정 슬라이스」 | 정의 「판정 슬라이스」 \"**크기**: 판정 칸이 `완료`가 아닌 행을 파일 공유로 묶은 덩어리 단위로, 주석 **400줄**까지 채워 가져간다. 덩어리 하나가 예산을 넘으면 그 덩어리만 가져간다\" — 이번 슬라이스가 이미 372줄을 썼고 남은 묶음은 실제 겹치는 열린 PR(#339 `session_list_sc1`·`run_all` 묶음, #354·#355 형제 슬라이스 행들) 뒤에 남는다. 다음 판정 슬라이스가 가져간다 |\n| 줄 끝(E) 표면 9행 4줄 | `stateSummary.gap` | **범위 밖 (다)** — 정의 「판정 슬라이스」 | 400줄 예산 소진 + 실제 겹치는 열린 PR #339(`rct_20261107-0001`·열세 번째 슬라이스)가 E 표면 8행을 함께 고친다. 남은 E 1행도 다음 슬라이스 |\n| 줄 머리(L) 표면 `.github/workflows/ci.yml` 1행 92줄 | `stateSummary.gap` · `assessment.reason`(\"ci.yml 1행은 App에 workflows 권한이 없어 계획 단계에서 범위 밖으로 다뤄야 한다\") | **범위 밖 (라)** — 대상 레포 관리자(사람 손) | GitHub App 설치 토큰에 `workflows` 권한이 없어 `.github/workflows/` 경로 커밋이 거부된다. 이 행은 판정 대상에 남아 있고 워크플로 파일 권한이 있는 사람 손이 지운다 |\n| 정의 「판정 슬라이스」 — 400줄 예산과 \"덩어리 하나가 예산을 넘으면 그 덩어리만 가져간다\" | definition 「판정 슬라이스」 | **닫음 — steps[].seq 1** | 6행 372줄 ≤ 400줄 — 예산을 따랐고, 예산 안에서 끝낼 수 없어서 줄인 것이 아니다 |\n| 정의 「유지는 기록으로 끝난다」 — 남기는 주석마다 사유 한 문장을 `passes/` 유지 목록에 | definition 「판정 규칙」 | **닫음 — steps[].seq 2** | `passes/2026-11-04-necessity-slice-rct-20261104-0006.md` 의 「유지 (사유 한 문장)」 7개 묶음이 이번 6행의 유지 사유를 담고 있다 |\n| 정의 「필요성 시험」 — \"이 주석을 지우면 … 틀린 판단을 하거나 … 상당한 비용을 치르는가\" | definition 「무엇이 \"맞는 상태\"인가 (SSOT)」 | **닫음 — steps[].seq 1** | 6행 372줄 전수에 적용 — 제거 55줄(코드·저장소 문서 재진술)·유지 317줄(사유 기록) |\n\n## 범위 밖\n\n- **(다) 정의의 슬라이스·분할 규칙** — `github_commit_status_sc3` 묶음 12줄 · 나머지 docstring 5행 352줄 · 줄 끝 9행 4줄. **이어받는 주체: 감지 단계** — 이 task 가 닫힌 뒤 감지가 현재 상태를 다시 판정해 남은 gap을 새 task로 잇는다. 이번 조각을 어디서 잘랐는지는 원장 6행이 372줄에서 317줄로 갈라진 지점(= 유지 317줄 + 제거 55줄)이고, 남은 3개 묶음은 각각 12줄·352줄·4줄이다.\n- **(라) 대상 레포 밖 선행 조건** — `.github/workflows/ci.yml` 1행 92줄. **이어받는 주체: 대상 레포 관리자(dlddu)** — App 설치에 `workflows` 권한이 없어 워크플로 파일을 고칠 수 없고, 워크플로 권한이 있는 사람이 그 행의 주석을 판정해야 한다.\n",
+          "riskLevel": "medium",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "대상 레포 `dlddu/homelab-k3s-mcp` 의 브랜치 `reconcile/rct_20261104-0006` 에 현재 main 을 병합하고(강제 push 아님), 6행의 원장 값(줄 수·지문)이 여전히 실측과 같은지 게이트로 재검증한다. main 이 먼저 판정한 행이 있으면 main 쪽을 두고 이 PR 에서 그 행을 뺀다(범위 축소만 · 재판정·확장 금지).",
+              "expectedOutcome": "`env -i python3 scripts/check_comment_policy.py` → `OK: 규칙 R1~R15 위반 없음 — 판정 대상 주석 3276줄 / 186파일 (Go 소스 1617 · Go 테스트 598 · YAML 654 · Python 403 · 기타 4) · 미분류 0 · 원장 115행 / 등재 범위 3276줄 · 필요성 판정 완료 88행 2444줄(74.6%) · 미판정(—) 27행` (main 이 더 진행하면 실측값). `python3 scripts/check_doc_inventory.py` → `OK: D1~D4 위반 없음`(허브 163 / 163). `python3 scripts/check_mock_policy.py` → `OK: 규칙 R1~R7 위반 없음`. `python3 tests/integration/check_ac_mapping.py` → `OK: 규칙 1~9 위반 없음`. 4종 모두 rc=0"
+            },
+            {
+              "seq": 2,
+              "action": "병합 커밋을 PR #317 브랜치에 push 한다(fast-forward·강제 push 아님). 새 head 에서 PR diff(base..head)가 이번 시도 범위 16파일(+62/−100) 그대로인지 확인하고, PR 본문을 이번 계획에 맞게 고친다.",
+              "expectedOutcome": "PR #317 head sha 가 `fd73b17` 에서 새 sha 로 바뀌고, `git diff origin/main...HEAD --stat` 가 16개 파일 · +62/−100 을 유지한다(병합 커밋이 base..head 에 새 파일을 끌어들이지 않음). PR #317 의 열린 상태가 유지되고 새 PR 은 열리지 않는다"
+            },
+            {
+              "seq": 3,
+              "action": "새 head 의 CI 를 관측한다. `ci passed` 가 success 인지 본다. `integration tests` 가 `resource_generic_sc5.py` 만으로 다시 실패하면 그 잡만 재실행한다 — 재실행 후에도 같은 오류면 머지하지 않고 사유를 기록한다. 그 외 잡 실패는 flake 로 보지 않는다.",
+              "expectedOutcome": "새 head 의 `ci passed` = success, `fmt + vet` = success, `integration tests` = success, `unit tests`·`image` = skipped 또는 success"
+            },
+            {
+              "seq": 4,
+              "action": "필수 status `review/manual-approval` 을 확보한다. `.github/workflows/review-policy.yml` 은 2026-12-03 이후 저장소 전체에서 `startup_failure` 이라 판정기가 status 를 붙이지 못한다. `docs/review-policy.md` 「사람 승인」 절차로 저장소 소유자(dlddu)가 head 커밋에 `review/manual-approval` = success 를 붙인다. 붙기 전에는 머지하지 않는다.",
+              "expectedOutcome": "head 커밋의 commit status 목록에 `review/manual-approval` = success 가 나타난다. 붙지 않으면 PR 이 `blocked` 상태로 남고, 머지하지 않고 사유를 기록한다"
+            },
+            {
+              "seq": 5,
+              "action": "squash 머지(`--match-head-commit` 로 head 고정) 후, 머지된 main 에서 게이트 3종을 다시 돌려 6행이 `완료` 로 머졌는지 확인한다.",
+              "expectedOutcome": "PR #317 이 `merged` 가 되고, 머지된 main 에서 `env -i python3 scripts/check_comment_policy.py` rc=0 + `python3 scripts/check_doc_inventory.py` rc=0 + `python3 scripts/check_mock_policy.py` rc=0. 원장 6행의 판정 축이 `완료` 이고 줄 수·지문이 실측과 같다. 머지된 main 의 CI 가 초록이다"
+            }
+          ],
+          "plannedAt": "2026-12-16T22:53:17Z"
+        }
       }
     ],
     "updatedAt": "2026-12-16T22:47:36Z"
