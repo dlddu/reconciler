@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""reconciler-work-planner 「Run skill」의 1차 시도 뒤, 같은 세션을 한 번 이어 돌릴지 판정한다.
+"""계획·리뷰 워크플로 「Run skill」의 한 시도 뒤, 같은 세션을 이어 돌릴지 판정한다.
+
+리뷰는 `--claim-status reviewing`으로 부른다(점유 상태가 그대로면 판정이 없는 것). 기본값은 계획의 `planning`이다.
 
 출력 한 줄: `<verdict> <sessionId|->`
   retryable     — mcode가 재시도 가능한 오류로 끝났다(마지막 exec.completed의 error.retryable).
@@ -51,18 +53,22 @@ def looks_like_text_tool_call(text: str) -> bool:
     return any(m in text for m in TOOL_CALL_MARKERS)
 
 
-def verdict(rows: list[dict], exit_code: int, remote_status: str) -> tuple[str, str]:
+RECORD_NAMES = {"planning": "계획", "reviewing": "판정"}
+
+
+def verdict(rows: list[dict], exit_code: int, remote_status: str, claim_status: str = "planning") -> tuple[str, str]:
     """(verdict, 사유)."""
+    record = RECORD_NAMES.get(claim_status, "기록")
     done = [r.get("result") or {} for r in rows if r.get("type") == "exec.completed"]
     if exit_code != 0:
         if done and (done[-1].get("error") or {}).get("retryable"):
             return "retryable", "재시도 가능한 오류로 끝남"
         return "not-retryable", f"exit {exit_code}, 재시도 불가 오류"
-    if remote_status != "planning":
-        return "not-retryable", f"계획 기록됨(status {remote_status or '?'})"
+    if remote_status != claim_status:
+        return "not-retryable", f"{record} 기록됨(status {remote_status or '?'})"
     why = ("최종 메시지가 글자로 쓴 도구 호출" if looks_like_text_tool_call(final_output(rows))
-           else "정상 종료했지만 계획이 없음")
-    return "stalled", f"{why} — task가 아직 planning"
+           else f"정상 종료했지만 {record}이 없음")
+    return "stalled", f"{why} — task가 아직 {claim_status}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,9 +76,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--transcript", required=True)
     p.add_argument("--exit-code", type=int, required=True)
     p.add_argument("--remote-status", default="")
+    p.add_argument("--claim-status", default="planning", choices=sorted(RECORD_NAMES))
     args = p.parse_args(argv)
     rows = read_rows(args.transcript)
-    v, why = verdict(rows, args.exit_code, args.remote_status)
+    v, why = verdict(rows, args.exit_code, args.remote_status, args.claim_status)
     sid = session_id(rows)
     if v in ("retryable", "stalled") and not sid:
         v = "no-session"

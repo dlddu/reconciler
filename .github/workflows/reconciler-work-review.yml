@@ -61,7 +61,7 @@ jobs:
     name: Claim and judge
     runs-on: ubuntu-latest
     environment: llm-minimax # 모델 키는 이 environment에만 있다(README 「모델 키 격리」)
-    timeout-minutes: 60
+    timeout-minutes: 70
     permissions:
       contents: write # 점유·판정 커밋 push
       id-token: write # homelab-k3s-mcp OIDC
@@ -201,6 +201,7 @@ jobs:
           MODEL_ID: ${{ steps.claim.outputs.model_id }}
           CLAIM_COMMIT: ${{ steps.claim.outputs.claim_commit }}
           PULL_REQUEST_URL: ${{ steps.claim.outputs.pull_request_url }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           test "$(git -C ws/reconciler rev-parse HEAD)" = "$CLAIM_COMMIT"
           echo "base=$CLAIM_COMMIT" >> "$GITHUB_OUTPUT"
@@ -208,19 +209,58 @@ jobs:
               -e "s#{{TASK_ID}}#$TASK_ID#g" -e "s#{{MODEL_ID}}#$MODEL_ID#g" \
               -e "s#{{CLAIM_COMMIT}}#$CLAIM_COMMIT#g" -e "s#{{PULL_REQUEST_URL}}#$PULL_REQUEST_URL#g" \
               harness/.github/minimax/work-review-run-prompt.md > "$OUT/logs/prompt.md"
-          args=(exec --input - --cwd "$GITHUB_WORKSPACE/ws" --permission full
-                --output-format stream-json --timeout 40m
+          sed -e "s#{{TASK_ID}}#$TASK_ID#g" -e "s#{{MODEL_ID}}#$MODEL_ID#g" -e "s#{{CLAIM_COMMIT}}#$CLAIM_COMMIT#g" \
+              harness/.github/minimax/work-review-resume-prompt.md > "$OUT/logs/resume-prompt.md"
+          base_args=(exec --input - --cwd "$GITHUB_WORKSPACE/ws" --permission full
+                --output-format stream-json
                 --output-last-message "$OUT/logs/final-message.md"
                 --diagnostics-dir "$OUT/logs/diagnostics")
-          [ -n "$MODEL" ] && args+=(--model "$MODEL")
-          [ -n "$EFFORT" ] && [ "$EFFORT" != none ] && args+=(--effort "$EFFORT")
-          set +e
-          env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u MARKETPLACE_TOKEN \
-            mcode "${args[@]}" < "$OUT/logs/prompt.md" > "$OUT/logs/transcript.jsonl" 2> "$OUT/logs/stderr.log"
-          code=$?
-          set -e
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          tail -n 5 "$OUT/logs/stderr.log" || true
+          [ -n "$MODEL" ] && base_args+=(--model "$MODEL")
+          [ -n "$EFFORT" ] && [ "$EFFORT" != none ] && base_args+=(--effort "$EFFORT")
+          # 이어 돌리기(계획 워크플로와 같은 규칙): ① mcode가 재시도 가능한 오류로 끝났거나 ② 정상 종료했는데 점유한 task가
+          # 원격에서 아직 reviewing(판정 0건)이면 같은 세션을 최대 MAX_RESUMES번 이어 간다. ②의 대표 원인은 모델이 도구
+          # 호출을 글자로 내놓아 턴이 「성공」으로 끝나는 것이다(2026-12-16 run 49691084716).
+          # 모든 시도를 합친 mcode 시간은 MCODE_BUDGET_SECONDS를 넘지 않는다 — job timeout(70분)에 잘리면 결과 점검·점유
+          # 해제·아티팩트가 남지 않는다.
+          MCODE_BUDGET_SECONDS=3000
+          MIN_RESUME_SECONDS=300
+          MAX_RESUMES=3
+          remain=$MCODE_BUDGET_SECONDS
+          prompt="$OUT/logs/prompt.md"
+          session_args=()
+          for attempt in $(seq 1 $(( MAX_RESUMES + 1 ))); do
+            started=$(date +%s)
+            set +e
+            env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u MARKETPLACE_TOKEN \
+              mcode "${base_args[@]}" --timeout "${remain}s" "${session_args[@]}" \
+              < "$prompt" > "$OUT/logs/transcript.jsonl" 2> "$OUT/logs/stderr.log"
+            code=$?
+            set -e
+            remain=$(( remain - ($(date +%s) - started) ))
+            tail -n 5 "$OUT/logs/stderr.log" || true
+            [ "$attempt" -le "$MAX_RESUMES" ] || break
+            remote_status=$(git -C ws/reconciler fetch --quiet origin "$DEFAULT_BRANCH" 2>/dev/null \
+              && git -C ws/reconciler show "origin/$DEFAULT_BRANCH:data/reconciliation-tasks/$MODEL_ID.json" 2>/dev/null \
+              | python3 -c 'import json,os,sys; print(next((t.get("status","") for t in json.load(sys.stdin) if t.get("id")==os.environ["TASK_ID"]),""))' \
+              || true)
+            read -r verdict session_id < <(python3 harness/.github/scripts/planner_retry_verdict.py --claim-status reviewing \
+              --transcript "$OUT/logs/transcript.jsonl" --exit-code "$code" --remote-status "$remote_status" \
+              2>>"$OUT/logs/retry-verdict.log" || echo "unknown -")
+            [ "$code" -eq 0 ] && [ "$verdict" != stalled ] && break
+            if [ "$verdict" != retryable ] && [ "$verdict" != stalled ]; then
+              echo "재시도 안 함 — 판정: $verdict"; break
+            fi
+            if [ "$remain" -lt "$MIN_RESUME_SECONDS" ]; then
+              echo "재시도 안 함 — 남은 mcode 예산 ${remain}s(< ${MIN_RESUME_SECONDS}s)"; break
+            fi
+            echo "::warning::mcode ${attempt}차가 $verdict($(tail -n 1 "$OUT/logs/retry-verdict.log" 2>/dev/null)) — 세션 $session_id 를 이어서 다시 돌린다($(( attempt + 1 ))차, 남은 예산 ${remain}s)"
+            mv "$OUT/logs/transcript.jsonl" "$OUT/logs/transcript-attempt${attempt}.jsonl"
+            mv "$OUT/logs/stderr.log" "$OUT/logs/stderr-attempt${attempt}.log"
+            [ -d "$OUT/logs/diagnostics" ] && mv "$OUT/logs/diagnostics" "$OUT/logs/diagnostics-attempt${attempt}"
+            prompt="$OUT/logs/resume-prompt.md"
+            session_args=(--session "$session_id")
+          done
+          { echo "exit_code=$code"; echo "attempts=$attempt"; } >> "$GITHUB_OUTPUT"
           [ "$code" -eq 0 ] || echo "::warning::mcode가 exit $code로 끝남 — 결과 점검은 계속한다"
 
       # 판정이 계약대로 기록됐는지 확인한다(점유 이후 그 task 파일만 바뀜, 기록 보존, 종료 상태, review 일관성,
@@ -237,7 +277,7 @@ jobs:
           set +e
           python3 harness/.github/scripts/check_review_result.py --repo ws/reconciler --base "$BASE" \
             --model-id "$MODEL_ID" --task-id "$TASK_ID" --claim-subject "$CLAIM_MESSAGE" \
-            --transcript "$OUT/logs/transcript.jsonl" \
+            --transcript "$OUT"/logs/transcript*.jsonl \
             --report "$OUT/check-report.md" --json "$OUT/check-report.json" --patch "$OUT/result.patch" \
             --task-out "$OUT/reviewed-task.json"
           code=$?
@@ -245,10 +285,11 @@ jobs:
           git -C ws/reconciler format-patch --stdout "origin/$DEFAULT_BRANCH..HEAD" > "$OUT/commits.patch" || true
           exit $code
 
-      # 점유는 push됐는데 스킬을 돌리기 전에 실패했다면(MCP·플러그인·mcode 설치) task가 reviewing으로 남아 아무도 풀 수 없다.
-      # 그때만 러너가 planned로 되돌린다. 스킬이 돌았으면 되돌리지 않는다 — 그 뒤의 상태는 스킬 기록이고, 점검이 판정한다.
-      - name: Release claim on failure
-        if: failure() && steps.claim.outputs.claimed == 'true' && steps.run.outcome == 'skipped'
+      # 점유한 뒤 판정 없이 끝났으면(준비 실패, mcode 타임아웃·오류, 이어 돌려도 판정 0건, 취소) task가 reviewing — 아무도
+      # 풀 수 없는 lock — 으로 남는다. 원격에서 다시 읽어 아직 reviewing이고 마지막 attempt에 review가 없을 때만 planned로
+      # 되돌린다. 판정이 기록됐으면 아무것도 하지 않는다. 결과 점검 뒤에 두어 남은 로컬 커밋은 commits.patch로 먼저 보존한다.
+      - name: Release unfinished claim
+        if: always() && steps.claim.outputs.claimed == 'true'
         env:
           TASK_ID: ${{ steps.claim.outputs.task_id }}
           MODEL_ID: ${{ steps.claim.outputs.model_id }}
@@ -268,12 +309,13 @@ jobs:
           PLUGIN_VERSION: ${{ steps.install.outputs.version }}
           PLUGIN_COMMIT: ${{ steps.install.outputs.commit }}
           RUN_EXIT: ${{ steps.run.outputs.exit_code }}
+          RUN_ATTEMPTS: ${{ steps.run.outputs.attempts }}
         run: |
           {
             echo "### reconciler-work-review"
             echo "- 점유: ${CLAIMED:-false} · task: ${MODEL_ID:+$MODEL_ID/}${TASK_ID:-<none>}${PR_URL:+ · $PR_URL} · 경쟁 패배 ${LOST:-0}건"
             [ -n "$PLUGIN_VERSION" ] && echo "- 스킬: $PLUGIN_NAME $PLUGIN_VERSION (plugin-marketplace \`${PLUGIN_COMMIT:0:7}\`)"
-            echo "- mcode ${MCODE_INSTALLED_VERSION:-<미설치>} · exit: ${RUN_EXIT:-n/a}"
+            echo "- mcode ${MCODE_INSTALLED_VERSION:-<미설치>} · exit: ${RUN_EXIT:-n/a} · 시도: ${RUN_ATTEMPTS:-n/a}"
             if [ -s "$OUT/logs/transcript.jsonl" ]; then
               python3 harness/.github/scripts/mcode_transcript.py summary "$OUT/logs/transcript.jsonl"
             fi

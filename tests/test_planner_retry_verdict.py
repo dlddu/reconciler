@@ -43,6 +43,15 @@ class VerdictTest(unittest.TestCase):
     def test_unknown_remote_status_is_not_retried(self):
         self.assertEqual(prv.verdict([done()], 0, "")[0], "not-retryable")
 
+    def test_review_claim_status(self):
+        # 2026-12-16 run 49691084716: 리뷰가 글자로 쓴 도구 호출로 끝남, exit 0, task는 reviewing
+        v, why = prv.verdict([done(output=TEXT_CALL)], 0, "reviewing", "reviewing")
+        self.assertEqual(v, "stalled")
+        self.assertIn("reviewing", why)
+        self.assertIn("판정이 없음", prv.verdict([done()], 0, "reviewing", "reviewing")[1])
+        for status in ("approved", "review_rejected", "cancelled", "planned", ""):
+            self.assertEqual(prv.verdict([done()], 0, status, "reviewing")[0], "not-retryable", status)
+
     def test_main_prints_session(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "t.jsonl"
