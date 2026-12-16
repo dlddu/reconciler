@@ -148,6 +148,20 @@ class CheckReviewResultTest(unittest.TestCase):
         path.write_text(json.dumps(call) + "\n")
         self.assertTrue(any("PR 머지" in e for e in self.check(transcript=path).errors))
 
+    def test_all_attempt_transcripts_are_checked(self):
+        # 이어 돌렸으면 앞 시도의 위반도 봐야 한다.
+        self.repo.commit({MID: [judged("approved", APPROVE)]}, f"review({MID}/{TID}): approved")
+        first, last = Path(self._tmp.name) / "transcript-attempt1.jsonl", Path(self._tmp.name) / "transcript.jsonl"
+
+        def call(command):
+            return json.dumps({"type": "item.completed", "item": {"id": "1", "type": "tool_call", "toolCall": {
+                "name": "bash", "input": {"command": command}}}}) + "\n"
+
+        first.write_text(call("gh pr merge 3 --squash"))
+        last.write_text(call("gh api repos/o/r/pulls/3"))
+        self.assertEqual(self.check(transcript=[last]).errors, [])
+        self.assertTrue(any("PR 머지" in e for e in self.check(transcript=[first, last]).errors))
+
     def test_token_request_beyond_target_read_is_error(self):
         self.repo.commit({MID: [judged("approved", APPROVE)]}, f"review({MID}/{TID}): approved")
         path = Path(self._tmp.name) / "t.jsonl"

@@ -105,7 +105,7 @@ def is_prose_write(call: dict) -> bool:
 
 
 def check(repo: Path, base: str, model_id: str, task_id: str, claim_subject: str | None = None,
-          expect: list[str] | None = None, transcript: Path | None = None) -> cdr.Result:
+          expect: list[str] | None = None, transcript: Path | list[Path] | None = None) -> cdr.Result:
     res = cdr.Result()
     task_file = f"{TASKS_DIR}/{model_id}.json"
     base = cdr.resolve_base(repo, base, claim_subject, res)
@@ -233,13 +233,16 @@ def check(repo: Path, base: str, model_id: str, task_id: str, claim_subject: str
 
     # ── 대화 기록: 대상 레포에 쓰지 않았나 ──
     if transcript:
-        if not transcript.exists():
-            res.warnings.append(f"대화 기록 {transcript}이 없어 대상 레포 쓰기 여부를 보지 못함")
-        else:
+        # 이어 돌리기를 했으면 시도마다 대화 기록이 따로 남는다 — 앞 시도의 위반도 빠뜨리지 않게 모두 본다.
+        paths = [transcript] if isinstance(transcript, Path) else list(transcript)
+        missing = [p for p in paths if not p.exists()]
+        for p in missing:
+            res.warnings.append(f"대화 기록 {p}이 없어 대상 레포 쓰기 여부를 보지 못함")
+        if len(missing) < len(paths):
             import mcode_transcript as mt
 
             hits, tokens = [], []
-            for call in mt.tool_calls(str(transcript)).values():
+            for call in [c for p in paths if p.exists() for c in mt.tool_calls(str(p)).values()]:
                 tokens += token_violations(call)
                 if is_prose_write(call):
                     continue
@@ -285,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-id", required=True)
     p.add_argument("--claim-subject", help="점유 커밋 제목 — rebase로 해시가 바뀐 경우 이것으로 찾는다")
     p.add_argument("--expect-statuses", default="", help="쉼표 구분 — 최종 status가 이 중 하나여야 한다")
-    p.add_argument("--transcript", type=Path, help="mcode stream-json 대화 기록")
+    p.add_argument("--transcript", type=Path, nargs="+", help="mcode stream-json 대화 기록(이어 돌렸으면 시도별로 모두)")
     p.add_argument("--report", type=Path)
     p.add_argument("--json", type=Path)
     p.add_argument("--patch", type=Path, help="base 대비 전체 diff(커밋+미커밋)를 쓸 경로")

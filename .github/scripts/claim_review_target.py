@@ -20,8 +20,8 @@
 스킬에 남는 계약: 넘겨받은 task가 `reviewing`인지 확인 → 신선도 확인 → 마지막 attempts 항목의 `review` 기록 →
 `approved | review_rejected | cancelled`로 전이(판정 없이 중단하면 `planned`로 되돌림) → `pull --rebase` 후 push.
 
-lock 해제(--release <tbm>/<rct>): 점유는 push됐는데 스킬을 돌리기 전에 러너가 실패했을 때(MCP·플러그인·mcode 설치) 워크플로가
-  부른다. 그 task가 여전히 `reviewing`이고 마지막 attempts 항목에 `review`가 없을 때만 `planned`로 되돌린다(같은 compare-and-set,
+lock 해제(--release <tbm>/<rct>): 점유 뒤 판정 없이 끝났을 때(러너 준비 실패, mcode 타임아웃·오류, 이어 돌려도 판정 0건) 워크플로가
+  항상 부른다. 그 task가 여전히 `reviewing`이고 마지막 attempts 항목에 `review`가 없을 때만 `planned`로 되돌린다(같은 compare-and-set,
   커밋 `review(<tbm>/<rct>): release`). 이미 판정이 기록됐거나 status가 바뀌었으면 아무것도 쓰지 않는다.
 
 출력(GITHUB_OUTPUT): found, claimed, task_id, model_id, claim_reason, claim_commit, claim_message,
@@ -254,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--remote", default="origin")
     p.add_argument("--branch", default="main")
     p.add_argument("--release", default="", metavar="TBM/RCT",
-                   help="점유를 판정 없이 planned로 되돌린다(스킬 실행 전 러너 실패 시)")
+                   help="점유를 판정 없이 planned로 되돌린다(판정 없이 끝난 점유만)")
     p.add_argument("--no-sync", action="store_true",
                    help="첫 선정 전에 원격으로 reset하지 않는다(체크아웃 직후라 이미 최신일 때)")
     p.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
