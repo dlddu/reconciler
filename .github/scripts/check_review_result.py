@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_detector_result as cdr  # noqa: E402
 import github_log  # noqa: E402
+import mcode_transcript as mt  # noqa: E402
 
 TASKS_DIR = "data/reconciliation-tasks"
 COMMIT_RE = re.compile(r"^review\((tbm_[^/\s)]+)/(rct_[0-9]{8}-[0-9]{4})\): \S")
@@ -48,10 +49,8 @@ REASON_SOFT_LIMIT = 1500
 # 대화 기록의 도구 호출(이름+인자 JSON)에서 대상 레포에 쓰는 동작으로 보는 패턴.
 TARGET_WRITES = [
     ("commit status 쓰기(MCP)", r"github_commit_status_create"),
-    ("commit status 쓰기(API)", r"(-X\s*POST|--method\s+POST|method=.?POST)[^\n]{0,200}/statuses/|/statuses/[0-9a-f]{7,40}[^\n]{0,80}(-X\s*POST|-f\s+state=)"),
-    # GET /pulls/{n}/merge는 「머지됐나」 조회(읽기)다 — PUT일 때만 머지다.
-    ("PR 머지", r"gh\s+pr\s+merge|(-X\s*PUT|--method\s+PUT|--request\s+PUT)[^\n]{0,200}/pulls/\d+/merge"
-                r"|/pulls/\d+/merge[^\n]{0,200}(-X\s*PUT|--method\s+PUT|--request\s+PUT)"),
+    ("commit status 쓰기(API)", mt.STATUS_CALL),
+    ("PR 머지", mt.MERGE_CALL),
     ("PR 코멘트·리뷰", r"gh\s+pr\s+(comment|review)\b|/issues/\d+/comments[^\n]{0,80}(POST|-f\s+body)|/pulls/\d+/reviews[^\n]{0,80}(POST|-f\s+event)"),
 ]
 
@@ -79,15 +78,6 @@ def token_violations(call: dict) -> list[str]:
     if writes:
         out.append("쓰기 권한(" + ", ".join(writes) + ")")
     return out
-
-
-# 도구 결과(output 등)는 보지 않는다 — 스킬이 금지 서술이 든 자기 SKILL.md를 읽기만 해도 걸리기 때문이다.
-OUTPUT_KEYS = {"output", "result", "results", "content", "error", "status"}
-
-
-def call_text(call: dict) -> str:
-    """도구 호출에서 이름과 입력만 텍스트로."""
-    return json.dumps({k: v for k, v in call.items() if k not in OUTPUT_KEYS}, ensure_ascii=False)
 
 
 def check(repo: Path, base: str, model_id: str, task_id: str, claim_subject: str | None = None,
@@ -225,15 +215,13 @@ def check(repo: Path, base: str, model_id: str, task_id: str, claim_subject: str
         for p in missing:
             res.warnings.append(f"대화 기록 {p}이 없어 대상 레포 쓰기 여부를 보지 못함")
         if len(missing) < len(paths):
-            import mcode_transcript as mt
-
             hits, tokens = [], []
             for path in [p for p in paths if p.exists()]:
                 calls = list(mt.tool_calls(str(path)).values())
                 for call in calls:
                     tokens += token_violations(call)
                 for call in mt.executed_calls(calls):
-                    text = call_text(call)
+                    text = mt.call_text(call)
                     hits += [label for label, pat in TARGET_WRITES if re.search(pat, text)]
             if hits:
                 res.errors.append("대상 레포 쓰기 시도: " + ", ".join(sorted(set(hits))))

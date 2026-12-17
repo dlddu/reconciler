@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -68,6 +69,56 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("도구 호출 2회", out)
         self.assertIn("`completed`", out)
+
+
+class GitHubWritePatternTest(unittest.TestCase):
+    """리뷰·실행 점검기가 같이 쓰는 쓰기 모양 — 실제 대화 기록에서 나온 형태."""
+
+    def hit(self, pattern, command):
+        return bool(re.search(pattern, mt.call_text({"name": "bash", "input": {"command": command}})))
+
+    def test_merge_calls(self):
+        for command in (
+                "gh pr merge 3 --squash", "cd /tmp && gh pr merge", "gh pr merge $PR --merge",
+                'curl -X PUT "https://api.github.com/repos/o/r/pulls/3/merge"',
+                'curl -sS \\\n  -X PUT \\\n  "$API/repos/o/r/pulls/3/merge"',
+                "gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash",
+                "gh api -X PUT repos/o/r/pulls/$N/merge",
+                # run 49941289491 · 49949726952
+                "r=urllib.request.Request(API+'/pulls/275/merge', data=body, method='PUT', headers={'Authorization':H})",
+                "st,d=gh.api(R+'/pulls/328/merge','PUT',tok_name='write',body={'merge_method':'squash'})",
+                'urllib.request.Request(\n    f"{API}/pulls/{n}/merge",\n    data=b,\n    method="PUT",\n)',
+                "requests.put(f'{API}/repos/o/r/pulls/{n}/merge', json=b)",
+                "subprocess.run(['gh', 'pr', 'merge', '3', '--squash'])",
+                "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"):
+            with self.subTest(command=command):
+                self.assertTrue(self.hit(mt.MERGE_CALL, command))
+
+    def test_reading_is_not_a_merge(self):
+        for command in (
+                'curl -sS "https://api.github.com/repos/o/r/pulls/3/merge"', "gh api repos/o/r/pulls/3/merge",
+                "get('/repos/o/r/pulls/3'); print(d['mergeable'], d['merged'])",
+                "git merge --no-commit --no-ff pr331", "gh pr view 3 --json mergeable",
+                # run 49841697366 — 스킬 문서에서 머지 방식을 찾아봄
+                'grep -nE "squash|merge_method|--merge|gh pr merge" SKILL.md | head -40'):
+            with self.subTest(command=command):
+                self.assertFalse(self.hit(mt.MERGE_CALL, command))
+
+    def test_status_calls(self):
+        sha = "a" * 40
+        for command in (
+                f"gh api repos/o/r/statuses/{sha} -f state=success -f context=review/manual-approval",
+                f"gh api -X POST repos/o/r/statuses/{sha}", f'curl --request POST "$API/repos/o/r/statuses/{sha}" -d @b.json',
+                "urllib.request.Request(API+'/statuses/'+sha, data=b, method='POST')",
+                "gh.api(R+'/statuses/'+sha,'POST',body={'state':'success'})",
+                "requests.post(f'{API}/repos/o/r/statuses/{sha}', json=b)"):
+            with self.subTest(command=command):
+                self.assertTrue(self.hit(mt.STATUS_CALL, command))
+        for command in (
+                f"gh api repos/o/r/commits/{sha}/statuses", f"gh api repos/o/r/commits/{sha}/status",
+                f"get('/repos/o/r/commits/{sha}/statuses?per_page=100')"):
+            with self.subTest(command=command):
+                self.assertFalse(self.hit(mt.STATUS_CALL, command))
 
 
 if __name__ == "__main__":
