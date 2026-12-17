@@ -33,6 +33,7 @@ data/                               # 운영 데이터 (스킬이 런타임에 �
   to-be-models.json                 # ToBeModel (배열)
   reconciliation-tasks/             # task: to-be 모델(toBeModelId)별로 파일 분리
     <toBeModelId>.json
+db/                                 # 운영 데이터 DB 전환(준비 중) — schema.sql, 설계·절차는 db/README.md
 docs/                               # GitHub Pages 원본 폴더 (main /docs)
   index.html                        # data/·templates/ 브라우징용 정적 웹페이지 (데이터는 raw에서 읽음)
   .nojekyll                         # 브랜치 배포로 되돌릴 때 Jekyll을 타지 않게(Actions 배포에서는 쓰지 않음)
