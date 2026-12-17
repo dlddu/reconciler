@@ -1,0 +1,66 @@
+# 운영 데이터를 DB에서 펼쳐 ws/reconciler를 만든다(db/README.md). 저장소 변수 RECONCILER_STORE가 `db`일 때
+# 「Checkout reconciler」 대신 쓴다. 만들어진 checkout의 origin은 러너 로컬 bare 레포이고, 거기로의 push가 DB 쓰기다.
+#
+# DB 전용 OIDC 프록시를 따로 띄운다 — 훅이 job이 끝날 때까지(점유 해제 포함) DB에 닿아야 하고, 점유가 스킬용 프록시보다 먼저다.
+# 서버 OIDC 규칙에 db_query·db_exec가, docstore 테넌트 배정에 이 워크플로의 신원이 있어야 한다.
+name: reconciler data (DB)
+description: DB의 운영 데이터를 로컬 원격 + 작업 복제본으로 펼치기
+
+inputs:
+  harness-dir:
+    description: 이 레포 체크아웃 경로(스크립트·스키마 위치)
+    required: true
+  url:
+    description: homelab-k3s-mcp 엔드포인트
+    required: true
+  audience:
+    description: OIDC audience
+    required: true
+  work:
+    description: 작업 복제본을 만들 경로
+    required: false
+    default: ws/reconciler
+  database:
+    description: docstore 데이터베이스 이름
+    required: false
+    default: reconciler
+  port:
+    description: DB 전용 프록시 포트(스킬용 프록시와 겹치지 않게)
+    required: false
+    default: "8764"
+
+runs:
+  using: composite
+  steps:
+    - name: Connect database
+      id: mcp
+      uses: ./harness/.github/actions/homelab-mcp
+      with:
+        harness-dir: ${{ inputs.harness-dir }}
+        url: ${{ inputs.url }}
+        audience: ${{ inputs.audience }}
+        port: ${{ inputs.port }}
+        log-dir: ${{ runner.temp }}/reconciler-db
+        required-tools: db_query db_exec
+        recommended-tools: ""
+        read-token-env: ""
+
+    - name: Materialize data
+      shell: bash
+      env:
+        HARNESS: ${{ inputs.harness-dir }}
+        WORK: ${{ inputs.work }}
+        RECONCILER_DB: mcp+${{ steps.mcp.outputs.local-url }}#${{ inputs.database }}
+      run: |
+        pip install --quiet --disable-pip-version-check jsonschema
+        dir="$RUNNER_TEMP/reconciler-db"
+        base=()
+        # 스냅샷은 내려받을 양을 줄이는 용도다 — 없으면 전부 DB에서 받는다.
+        if git clone --quiet --depth 1 --branch data-snapshot "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$dir/snapshot"; then
+          base=(--base "$dir/snapshot")
+        else
+          echo "::notice::data-snapshot 브랜치를 받지 못함 — DB에서 전부 받는다"
+        fi
+        python3 "$HARNESS/.github/scripts/reconciler_db.py" materialize --code "$HARNESS" \
+          --bare "$dir/origin.git" --work "$WORK" "${base[@]}" --actor "$GITHUB_WORKFLOW" \
+          --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

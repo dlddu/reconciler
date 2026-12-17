@@ -33,7 +33,7 @@ data/                               # 운영 데이터 (스킬이 런타임에 �
   to-be-models.json                 # ToBeModel (배열)
   reconciliation-tasks/             # task: to-be 모델(toBeModelId)별로 파일 분리
     <toBeModelId>.json
-db/                                 # 운영 데이터 DB 전환(준비 중) — schema.sql, 설계·절차는 db/README.md
+db/                                 # 운영 데이터 DB 저장소(전환 전) — schema.sql, 설계·절차는 db/README.md
 docs/                               # GitHub Pages 원본 폴더 (main /docs)
   index.html                        # data/·templates/ 브라우징용 정적 웹페이지 (데이터는 raw에서 읽음)
   .nojekyll                         # 브랜치 배포로 되돌릴 때 Jekyll을 타지 않게(Actions 배포에서는 쓰지 않음)
@@ -509,7 +509,8 @@ SSOT이고, 새 대상 등록 시엔 슬롯(레포·경로·AC 체계 등)만 �
 보여준다. `to-be-models.json`을 불러온 뒤 각 모델 id로
 `reconciliation-tasks/<id>.json`을 fetch한다. GitHub Pages(`<owner>.github.io/<repo>/`, 사용자 사이트 커스텀 도메인 `dlddu.dev/<repo>/` 포함)에서는
 이 파일들을 `https://raw.githubusercontent.com/<owner>/<repo>/main/`에서 읽고(공개 레포라 인증 불필요),
-로컬 서버에서 `docs/`로 열면 한 단계 위(`../`)에서 읽는다(`dataBase()`). Pages 원본은 `docs/` 폴더라 데이터는
+로컬 서버에서 `docs/`로 열면 한 단계 위(`../`)에서 읽는다(`dataBase()`). 운영 데이터(`data/`)는 `data-snapshot` 브랜치가 있으면
+거기서 먼저 읽는다(`snapshotBase()`, [db/README.md](db/README.md)). Pages 원본은 `docs/` 폴더라 데이터는
 Pages에 올라가지 않는다. 대신 raw CDN 캐시 때문에 데이터가 최대 5분 늦게 보일 수 있다. 마크다운 정의 렌더링(표 포함), 상태 배지, 마지막 조치 시각, 검색,
 라이트/다크 테마, 원본 JSON 보기를 지원한다.
 

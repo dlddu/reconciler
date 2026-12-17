@@ -1,0 +1,85 @@
+# DB의 운영 데이터를 data-snapshot 브랜치로 내보낸다(읽기 전용) — db/README.md 「스냅샷」.
+#
+# 브랜치에는 커밋이 항상 하나뿐이다: 새로 만든 커밋을 강제 push해 레포 이력을 늘리지 않는다. 데이터 브라우저와
+# 다음 실행의 materialize가 이것을 읽는다. RECONCILER_STORE가 `db`가 아니면 아무것도 하지 않는다.
+#
+# 서버 MCP_GITHUB_OIDC_RULES에 이 파일 규칙(db_query)과 docstore 테넌트 배정이 필요하다.
+name: "Data Snapshot"
+
+on:
+  workflow_run:
+    types: [completed]
+    workflows:
+      - "Reconciler · Drift Detector"
+      - "Reconciler · Work Planner"
+      - "Reconciler · Work Review"
+      - "Reconciler · Work Executor"
+      - "Reconciler · Drift Detector (Claude Code)"
+      - "Reconciler · Work Planner (Claude Code)"
+      - "Reconciler · Work Review (Claude Code)"
+      - "Reconciler · Work Executor (Claude Code)"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 차례로 돌려 오래된 스냅샷이 새것을 덮지 않게 한다. 밀린 실행은 하나만 남는다.
+concurrency:
+  group: data-snapshot
+  cancel-in-progress: false
+
+env:
+  MCP_URL: ${{ vars.HOMELAB_K3S_MCP_URL || 'https://homelab-k3s-mcp.llkm.nl/mcp' }}
+  MCP_AUDIENCE: ${{ vars.HOMELAB_K3S_MCP_AUDIENCE || 'homelab-k3s-mcp' }}
+
+jobs:
+  export:
+    name: Export DB to data-snapshot
+    if: vars.RECONCILER_STORE == 'db'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # data-snapshot 브랜치 push
+      id-token: write # homelab-k3s-mcp OIDC
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          path: harness
+
+      - name: Connect database
+        id: mcp
+        uses: ./harness/.github/actions/homelab-mcp
+        with:
+          harness-dir: harness
+          url: ${{ env.MCP_URL }}
+          audience: ${{ env.MCP_AUDIENCE }}
+          log-dir: ${{ runner.temp }}/mcp
+          required-tools: db_query
+          recommended-tools: ""
+          read-token-env: ""
+
+      - name: Export and publish
+        env:
+          RECONCILER_DB: mcp+${{ steps.mcp.outputs.local-url }}#reconciler
+        run: |
+          base=()
+          if git -C harness fetch --quiet --depth 1 origin data-snapshot; then
+            mkdir "$RUNNER_TEMP/base"
+            git -C harness archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/base"
+            base=(--base "$RUNNER_TEMP/base")
+          fi
+          out="$RUNNER_TEMP/snapshot"
+          python3 harness/.github/scripts/reconciler_db.py export --out "$out" "${base[@]}"
+          cursor() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["cursor"])' "$1/data/.snapshot.json"; }
+          if [ "${#base[@]}" -gt 0 ] && [ "$(cursor "$out")" = "$(cursor "$RUNNER_TEMP/base")" ]; then
+            echo "바뀐 것 없음"; exit 0
+          fi
+          git -C harness config user.name "reconciler-bot"
+          git -C harness config user.email "reconciler@dlddu.dev"
+          git -C harness checkout --quiet --orphan snapshot
+          git -C harness rm -r --quiet --force .
+          cp -R "$out/data" harness/data
+          git -C harness add --force data
+          git -C harness commit --quiet -m "db: snapshot seq $(cursor "$out")"
+          git -C harness push --quiet --force origin HEAD:refs/heads/data-snapshot

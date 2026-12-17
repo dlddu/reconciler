@@ -1570,8 +1570,14 @@
   }
   var DATA_BASE = dataBase(location);
 
+  // 운영 데이터의 원본이 DB면 data/는 data-snapshot 브랜치로 내보내진다(db/README.md). 그 브랜치가 없으면 main에서 읽는다.
+  function snapshotBase(base) {
+    return /^https:\/\/raw\.githubusercontent\.com\/.*\/main\/$/.test(base) ? base.replace(/main\/$/, "data-snapshot/") : "";
+  }
+  var RECORD_BASE = snapshotBase(DATA_BASE) || DATA_BASE;
+
   function fetchJSON(url) {
-    return fetch(DATA_BASE + url, { cache: "no-cache" }).then(function (r) {
+    return fetch(RECORD_BASE + url, { cache: "no-cache" }).then(function (r) {
       if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
       return r.json();
     });
@@ -1612,7 +1618,11 @@
 
   function loadData() {
     setStatus("불러오는 중…");
-    return fetchJSON("data/to-be-models.json").then(function (models) {
+    return fetchJSON("data/to-be-models.json").catch(function (err) {
+      if (err.status !== 404 || RECORD_BASE === DATA_BASE) throw err;
+      RECORD_BASE = DATA_BASE;
+      return fetchJSON("data/to-be-models.json");
+    }).then(function (models) {
       // 숨김(감지 비활성) 모델도 함께 담아둔다 — "숨김" 모드에서 그대로 보여주기 위해서다.
       // 어떤 모델이 실제로 목록에 나올지는 modelsInMode()가 정한다.
       state.models = Array.isArray(models) ? models : [];
@@ -1665,7 +1675,7 @@
     }).catch(function (err) {
       var hint = (location.protocol === "file:")
         ? "이 페이지는 <b>file://</b>로는 데이터를 불러올 수 없습니다. GitHub Pages 또는 로컬 서버(<code>python3 -m http.server</code>)로 열어주세요."
-        : "<code>" + escapeHtml(DATA_BASE + "data/to-be-models.json") + "</code>을 불러오지 못했습니다 (" + escapeHtml(err.message) + "). " +
+        : "<code>" + escapeHtml(RECORD_BASE + "data/to-be-models.json") + "</code>을 불러오지 못했습니다 (" + escapeHtml(err.message) + "). " +
           (DATA_BASE ? "레포가 공개 상태이고 main에 이 파일이 있는지 확인하세요." : "이 파일이 페이지와 같은 경로에 서빙되는지 확인하세요.");
       setStatus(hint, true);
       $("#detail").innerHTML = '<div class="empty">데이터를 불러올 수 없습니다.<br><br>' + hint + "</div>";

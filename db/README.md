@@ -2,7 +2,7 @@
 
 `data/`의 ToBeModel·ReconciliationTask를 docstore의 SQLite DB로 옮긴다. 스키마·템플릿·워크플로·스크립트는 git에 남는다.
 
-**상태: 준비 중.** 운영은 아직 git의 `data/`를 쓴다. 아래 「전환 전에 남은 것」이 끝나기 전에는 아무것도 바뀌지 않는다.
+**상태: 전환 전.** 저장소 변수 `RECONCILER_STORE`가 `db`일 때만 워크플로가 DB를 쓴다. 변수가 없으면 git의 `data/`를 그대로 쓴다.
 
 ## 풀려는 문제
 
@@ -38,26 +38,42 @@ DB(원본) ──materialize──▶ 로컬 bare 레포 ──clone──▶ ws
 조회 예: `SELECT status, count(*) FROM task GROUP BY status`,
 `SELECT at, message FROM change WHERE model_id = ? AND record_id = ? ORDER BY seq`
 
+## 워크플로 연결
+
+운영 워크플로 4종과 `*-claude.yml` 4종의 「Checkout reconciler」 단계만 갈린다. `RECONCILER_STORE=db`면 그 자리에서
+`.github/actions/reconciler-data`가 DB 전용 OIDC 프록시를 띄우고 `ws/reconciler`를 펼친다. 나머지 단계는 같다.
+
+**접근 권한.** 워크플로 파일마다 두 가지가 있어야 한다. 하나라도 없으면 점유 전에 실패한다.
+
+1. 서버 OIDC 규칙의 `db_query`·`db_exec`(`data-snapshot.yml`은 `db_query`만)
+2. homelab-k3s-mcp 관리 화면의 테넌트 배정 — 신원 `github_oidc:dlddu/reconciler/.github/workflows/<파일>` → 테넌트 `reconciler`
+
+DB는 처음 만든 테넌트가 소유한다. 사람 세션의 테넌트(`default`)는 관리 화면에서 이 DB를 읽기·쓰기로 공유받아 같은 이름
+(`reconciler`)으로 부른다. 공유받을 쪽에 같은 이름의 DB가 이미 있으면 공유할 수 없으므로 사람 세션에서 먼저 만들지 않는다.
+
 ## 스냅샷
 
-`export`가 `data/` 모양과 `data/.snapshot.json`(어디까지 담았는지)을 만든다. **커밋이 하나뿐인 전용 브랜치**에 덮어써
-main의 이력을 늘리지 않는다. `--base`로 주면 그 뒤의 변경만 DB에서 받는다. 스냅샷은 읽기 전용이며 고쳐도 DB에 반영되지 않는다.
+`data-snapshot.yml`이 각 단계 실행이 끝날 때마다 DB를 `data-snapshot` 브랜치로 내보낸다. **커밋은 항상 하나뿐이다** — 새로
+만든 커밋을 강제 push해 레포 이력을 늘리지 않는다. 바뀐 것이 없으면 push하지 않는다. `data/` 모양과 함께 어디까지 담았는지를
+`data/.snapshot.json`에 남기고, 다음 실행은 그 뒤의 변경만 DB에서 받는다. 읽기 전용이며 고쳐도 DB에 반영되지 않는다.
+
+데이터 브라우저는 이 브랜치가 있으면 거기서, 없으면 main에서 읽는다. 그래서 브랜치는 전환할 때 처음 만든다.
 
 ## 전환 전에 남은 것
 
-1. docstore·`db_query`/`db_exec` 테넌시 반영 — `reconciler_db.py`의 `McpTransport`와 접속 문자열만 바뀐다.
-2. 운영 워크플로 4종과 `*-claude.yml`: 점유 앞에 프록시 기동 + `materialize`, 체크아웃 교체. `contents: write` 제거.
-3. 스냅샷 내보내기 워크플로, 데이터 브라우저의 읽기 위치, flux-cd-apps `reconciler-trigger`의 사전 확인.
-4. 스킬 빌드 test의 샌드박스·replay 픽스처(지금은 git 이력에서 후보를 찾는다).
-5. plugin-marketplace의 reconciler 스킬. 사람 세션은 셸에서 MCP에 닿지 못하므로 쓰기 SQL을 만들어 주는 헬퍼가 필요하다.
+1. 서버 OIDC 규칙과 테넌트 배정(위 「접근 권한」).
+2. flux-cd-apps `reconciler-trigger`의 사전 확인 — `data/`를 `data-snapshot` 브랜치에서 읽게.
+3. plugin-marketplace의 reconciler 스킬. 사람 세션은 셸에서 MCP에 닿지 못하므로 쓰기 SQL을 만들어 주는 헬퍼가 필요하다.
+4. 스킬 빌드 test의 샌드박스·replay 픽스처(지금은 git 이력에서 후보를 찾는다). 운영 전환을 막지는 않는다.
 
 ## 전환 절차
 
-1. CronWorkflow 3개(`reconciler-trigger`)를 suspend 하고 돌고 있는 실행이 끝나기를 기다린다. 점유 중
+1. CronWorkflow(`reconciler-trigger`)를 모두 suspend 하고 돌고 있는 실행이 끝나기를 기다린다. 점유 중
    (`assessing`·`planning`·`reviewing`·`executing`·`verifying`) task가 남으면 풀거나 그대로 옮길지 정한다.
-2. `init` → `import --message "import from git <sha>"` → `verify`. `verify`가 「일치」가 아니면 멈춘다.
-3. 첫 스냅샷을 내보내고 워크플로·스킬·트리거 PR을 머지한다.
+2. `reconciler` 테넌트로 `init` → `import --message "import from git <sha>"` → `verify`. 「일치」가 아니면 멈춘다.
+3. `RECONCILER_STORE=db`를 켜고 「Data Snapshot」을 한 번 돌린다. 스킬·트리거 변경을 머지한다.
 4. 단계마다 수동으로 한 번씩 돌려 확인한 뒤 주기를 켠다.
-5. main에서 `data/`를 지운다(이전 이력은 git에 남는다).
+5. 안정되면 main에서 `data/`를 지우고(이전 이력은 git에 남는다) 워크플로의 git 경로와 `contents: write`를 걷는다.
 
-**되돌리기**: 주기를 멈추고 `export` 결과를 main의 `data/`에 커밋한 뒤 워크플로·스킬 PR을 되돌린다. 전환 뒤의 변경도 함께 돌아온다.
+**되돌리기**: 주기를 멈추고 `export` 결과의 `data/`(`.snapshot.json` 제외)를 main에 커밋한 뒤 `RECONCILER_STORE`와
+`data-snapshot` 브랜치를 지우고 스킬·트리거 변경을 되돌린다. 전환 뒤의 변경도 함께 돌아온다.

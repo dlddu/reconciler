@@ -49,8 +49,19 @@ test("a user site root (no repo segment) falls back to relative paths", () => {
   assert.equal(dataBase({ hostname: "dlddu.github.io", pathname: "/" }), "");
 });
 
-test("every fetch helper prefixes DATA_BASE", () => {
-  const helpers = html.match(/  function fetch(JSON|Text)\(url\) \{[\s\S]*?\n  \}\n/g) || [];
-  assert.equal(helpers.length, 2);
-  for (const h of helpers) assert.match(h, /fetch\(DATA_BASE \+ url,/);
+test("records come from RECORD_BASE, templates from DATA_BASE", () => {
+  const helper = (name) => html.match(new RegExp(`  function ${name}\\(url\\) \\{[\\s\\S]*?\\n  \\}\\n`))?.[0] ?? "";
+  assert.match(helper("fetchJSON"), /fetch\(RECORD_BASE \+ url,/);
+  assert.match(helper("fetchText"), /fetch\(DATA_BASE \+ url,/);
+});
+
+test("records are read from the data-snapshot branch only on Pages", () => {
+  const source = html.match(/  function snapshotBase\(base\) \{[\s\S]*?\n  \}\n/)[0];
+  const snapshotBase = (base) => vm.runInNewContext(`${source}snapshotBase(base);`, { base });
+  assert.equal(
+    snapshotBase("https://raw.githubusercontent.com/dlddu/reconciler/main/"),
+    "https://raw.githubusercontent.com/dlddu/reconciler/data-snapshot/",
+  );
+  assert.equal(snapshotBase("../"), "");
+  assert.equal(snapshotBase(""), "");
 });
