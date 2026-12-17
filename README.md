@@ -304,7 +304,7 @@ PR이 그 경로를 건드리지 않으면 남은 몫은 다음 버전 변화(�
 
 | 워크플로 | 트리거 | 하는 일 |
 | --- | --- | --- |
-| `reconciler-work-executor.yml` (운영 실행) | 수동 | homelab-k3s-mcp를 붙여 대상 레포 read 토큰을 받은 뒤, 러너(`claim_execute_target.py`)가 진입 게이트를 확인하고 `approved → executing`으로 **점유**한다. 그다음 plugin-marketplace의 고정 스킬을 mcode 로컬 플러그인으로 설치해 그 task 한 건을 실행·검증하고, `check_executor_result.py`(`--require-pushed --transcript`)로 계약을 점검한다. 아티팩트 `work-executor-result`. 실제 대상 레포·클러스터에 변경을 가한다. |
+| `reconciler-work-executor.yml` (운영 실행) | k3s CronWorkflow(매시 27분 UTC, 실행할 대상이 있을 때만) + 수동 | homelab-k3s-mcp를 붙여 대상 레포 read 토큰을 받은 뒤, 러너(`claim_execute_target.py`)가 진입 게이트를 확인하고 `approved → executing`으로 **점유**한다. 그다음 plugin-marketplace의 고정 스킬을 mcode 로컬 플러그인으로 설치해 그 task 한 건을 실행·검증하고, `check_executor_result.py`(`--require-pushed --transcript`)로 계약을 점검한다. 아티팩트 `work-executor-result`. 실제 대상 레포·클러스터에 변경을 가한다. |
 | `reconciler-work-executor-skill-build.yml` (스킬 빌드) | 수동만 | 아래 generate → validate → test → report. 통과한 생성본(`work-executor-skill` 아티팩트의 `skill/`)을 plugin-marketplace의 `plugins/reconciler-data-plane`에 PR로 올리면 운영 실행이 그 스킬을 쓴다(`plugin_ref`로 브랜치·SHA 지정 가능). |
 
 **운영 실행의 점유**(`claim_execute_target.py`): `select_execute_target.py`와 같은 게이트로 executable `approved` 한 건을 고르고
@@ -319,9 +319,16 @@ MCP 연결을 점유보다 먼저 하므로 MCP가 안 붙으면 아무것도 �
 스킬은 머지하고 몇 분 뒤에야 첫 기록을 push하므로, 기록이 없어도 준비된 PR이 이미 머지됐거나 확인하지 못하면 되돌리지 않고 그 스텝이
 실패한다. 이때 task는 `executing`으로 남고 사람이 정리한다.
 
+**주기 실행**: flux-cd-apps의 CronWorkflow(`apps/reconciler-trigger`의 `reconciler-work-executor-hourly`, 매시 27분 UTC)가 reconciler
+main의 `select_execute_target.py`를 읽기 전용으로 돌려 실행할 `approved`가 있을 때만 이 워크플로를 `source=k3s-cron`으로 dispatch 한다(실행 제목
+「Reconciler · Work Executor (k3s-cron)」). 리뷰가 사람 승인 없이 승인한 task는 이 경로로 **사람을 거치지 않고 머지·배포된다** — 사람 승인이
+필요한 task(`review.manualApproval`)는 그 status가 붙을 때까지 대상이 아니다. `circuit-breaker` job이 그 실행이 `FAILURE_THRESHOLD`(3)번 연속
+실패하면 이 워크플로를 끄고 PocketAide로 알린다. 주기를 멈추려면 그 CronWorkflow를 suspend 한다.
+
 **운영 실행의 MCP 규칙**: 서버 `MCP_GITHUB_OIDC_RULES`에 `reconciler-work-executor.yml` 규칙이 있어야 한다 — `github_app_installation_token`
 (상한: 대상 레포 contents·pull_requests write와 statuses·checks·actions read, plugin-marketplace read, reconciler 제외), 계획이 쓰는
-k8s 도구, `ping`. `github_commit_status_create`는 주지 않는다(무인 단계는 사람 승인 status를 만들지 않는다).
+k8s 도구, `ping`, `pocket_aide_notification_send`(circuit-breaker 알림). `github_commit_status_create`는 주지 않는다(무인 단계는 사람 승인
+status를 만들지 않는다).
 
 스킬 빌드의 job:
 
