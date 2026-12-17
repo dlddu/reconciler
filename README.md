@@ -311,10 +311,13 @@ PR이 그 경로를 건드리지 않으면 남은 몫은 다음 버전 변화(�
 (plan·`preparedAt`, `review.manualApproval`이면 PR open·head == `sha`·`context` 최신 status success, 확인 못 하면 승인 안 됨),
 **점유 직전에 status와 게이트를 다시 본다** — 선정 뒤 PR에 새 커밋이 올라와 사람 승인이 무효가 됐으면 점유하지 않고 다음 후보로 간다.
 커밋은 status만 바꾼 `execute(<tbm>/<rct>): claim`(Claude Code 실행 스킬의 점유와 같은 형태라 두 경로가 같은 CAS로 경쟁한다).
-MCP 연결을 점유보다 먼저 하므로 MCP가 안 붙으면 아무것도 점유하지 않는다. mcode가 재시도 가능한 오류(제공자 upstream 500 등)로 끊기면
-`run_mcode.sh`가 같은 세션을 이어서 한 번 더 돌린다(재시도 프롬프트 `work-executor-resume-prompt.md` — 현재 상태부터 다시 확인). 점유 뒤
+MCP 연결을 점유보다 먼저 하므로 MCP가 안 붙으면 아무것도 점유하지 않는다. mcode가 재시도 가능한 오류(제공자 upstream 500 등)로 끊기거나,
+도구 호출이 글자로 나가 종료 기록 없이 턴이 끝나면(원격 status가 아직 `executing`·`verifying`) `run_mcode.sh`가 같은 세션을 이어서
+최대 3번 더 돌린다(재시도 프롬프트 `work-executor-resume-prompt.md` — 현재 상태부터 다시 확인). 점유 뒤
 실패했는데 task가 실행 기록 없이 `executing`으로 남았으면(설치 실패, 또는 스킬이 아무것도 기록하기 전에 끊김) `--release`가 `approved`로
 되돌린다 — 마지막 attempt에 `execution`이 생긴 뒤에는 되돌리지 않는다(이미 반영된 것을 모르는 채 다시 실행하게 된다).
+스킬은 머지하고 몇 분 뒤에야 첫 기록을 push하므로, 기록이 없어도 준비된 PR이 이미 머지됐거나 확인하지 못하면 되돌리지 않고 그 스텝이
+실패한다. 이때 task는 `executing`으로 남고 사람이 정리한다.
 
 **운영 실행의 MCP 규칙**: 서버 `MCP_GITHUB_OIDC_RULES`에 `reconciler-work-executor.yml` 규칙이 있어야 한다 — `github_app_installation_token`
 (상한: 대상 레포 contents·pull_requests write와 statuses·checks·actions read, plugin-marketplace read, reconciler 제외), 계획이 쓰는

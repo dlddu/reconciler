@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / ".github" / "scripts"))
@@ -48,6 +49,10 @@ class StubGitHub:
         self.routes[f"/repos/dlddu/demo/commits/{SHA}/statuses?per_page=100"] = [
             {"context": CTX, "state": state, "created_at": "2026-10-25T03:00:00Z"}]
         return self
+
+
+def open_pr(**over):
+    return StubGitHub({"/repos/dlddu/demo/pulls/7": {"state": "open", "merged": False, "head": {"sha": SHA}, **over}})
 
 
 def flip(worker: Path, mid: str, tid: str, status: str, msg: str):
@@ -198,7 +203,7 @@ class ClaimExecuteTargetTest(unittest.TestCase):
     def test_release_reverts_unexecuted_claim(self):
         repo = ReviewRepo(self.tmp, {MID: [approved_task()]})
         self.run_claim(repo)
-        self.assertEqual(cet.release(repo.path, f"{MID}/{TID}", remote="origin", branch="main"), "released")
+        self.assertEqual(cet.release(repo.path, f"{MID}/{TID}", ghs=[open_pr()], remote="origin", branch="main"), "released")
         self.assertEqual(repo.tasks(rev="origin/main")[0]["status"], "approved")
         self.assertEqual(git(repo.path, "log", "-1", "--format=%s", "origin/main"), f"execute({MID}/{TID}): release")
 
@@ -212,15 +217,49 @@ class ClaimExecuteTargetTest(unittest.TestCase):
         path.write_text(json.dumps(tasks, ensure_ascii=False, indent=2) + "\n")
         git(worker, "commit", "-qam", f"execute({MID}/{TID}): run")
         git(worker, "push", "-q")
-        self.assertIn("execution", cet.release(repo.path, f"{MID}/{TID}", remote="origin", branch="main"))
+        self.assertIn("execution", cet.release(repo.path, f"{MID}/{TID}", ghs=[open_pr()], remote="origin", branch="main"))
         flip(worker, MID, TID, "failed", f"execute({MID}/{TID}): verify")
-        self.assertTrue(cet.release(repo.path, f"{MID}/{TID}", remote="origin", branch="main").startswith("skipped"))
+        self.assertTrue(cet.release(repo.path, f"{MID}/{TID}", ghs=[open_pr()], remote="origin", branch="main").startswith("skipped"))
         self.assertEqual(repo.tasks(rev="origin/main")[0]["status"], "failed")
+
+    def test_release_blocked_when_pr_already_merged(self):
+        repo = ReviewRepo(self.tmp, {MID: [approved_task()]})
+        self.run_claim(repo)
+        before = git(repo.path, "rev-parse", "origin/main")
+        merged = open_pr(state="closed", merged=True, merged_at="2026-12-17T00:18:00Z")
+        result = cet.release(repo.path, f"{MID}/{TID}", ghs=[merged], remote="origin", branch="main")
+        self.assertTrue(result.startswith("blocked:"), result)
+        self.assertIn("이미 머지됨", result)
+        self.assertEqual(repo.tasks(rev="origin/main")[0]["status"], "executing")
+        self.assertEqual(git(repo.path, "rev-parse", "origin/main"), before)
+
+    def test_release_blocked_when_merge_unknown_and_falls_back_to_next_token(self):
+        repo = ReviewRepo(self.tmp, {MID: [approved_task()]})
+        self.run_claim(repo)
+        expired = StubGitHub()  # 모든 조회 실패
+        result = cet.release(repo.path, f"{MID}/{TID}", ghs=[expired, expired], remote="origin", branch="main")
+        self.assertIn("확인하지 못함", result)
+        self.assertEqual(repo.tasks(rev="origin/main")[0]["status"], "executing")
+        self.assertEqual(cet.release(repo.path, f"{MID}/{TID}", ghs=[expired, open_pr()], remote="origin", branch="main"),
+                         "released")
+
+    def test_release_without_pr_needs_no_github(self):
+        task = approved_task()
+        task["attempts"][-1]["preparation"].pop("pullRequestUrl")
+        repo = ReviewRepo(self.tmp, {MID: [task]})
+        self.run_claim(repo)
+        self.assertEqual(cet.release(repo.path, f"{MID}/{TID}", ghs=[], remote="origin", branch="main"), "released")
 
     def test_release_main(self):
         repo = ReviewRepo(self.tmp, {MID: [approved_task()]})
         self.run_claim(repo)
-        self.assertEqual(cet.main(["--repo", str(repo.path), "--release", f"{MID}/{TID}", "--summary-file", "/dev/null"]), 0)
+        args = ["--repo", str(repo.path), "--release", f"{MID}/{TID}", "--summary-file", "/dev/null"]
+        merged = open_pr(state="closed", merged=True)
+        with mock.patch.object(setg, "GitHub", lambda **kw: merged):
+            self.assertEqual(cet.main(args), 1)
+        self.assertEqual(repo.tasks(rev="origin/main")[0]["status"], "executing")
+        with mock.patch.object(setg, "GitHub", lambda **kw: open_pr()):
+            self.assertEqual(cet.main(args), 0)
         self.assertEqual(repo.tasks(rev="origin/main")[0]["status"], "approved")
         self.assertEqual(cet.main(["--repo", str(repo.path), "--release", "bad", "--summary-file", "/dev/null"]), 2)
 

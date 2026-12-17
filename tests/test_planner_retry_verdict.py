@@ -37,6 +37,12 @@ class VerdictTest(unittest.TestCase):
     def test_clean_exit_without_plan_is_stalled(self):
         self.assertEqual(prv.verdict([done()], 0, "planning")[0], "stalled")
 
+    def test_executor_claim_covers_executing_and_verifying(self):
+        for status in ("executing", "verifying"):
+            self.assertEqual(prv.verdict([done(output=TEXT_CALL)], 0, status, "executing")[0], "stalled")
+        for status in ("succeeded", "failed", "cancelled", "approved", ""):
+            self.assertEqual(prv.verdict([done()], 0, status, "executing")[0], "not-retryable")
+
     def test_planned_task_is_not_retried(self):
         self.assertEqual(prv.verdict([done(output=TEXT_CALL)], 0, "planned")[0], "not-retryable")
 

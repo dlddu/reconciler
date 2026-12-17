@@ -23,10 +23,12 @@
 스킬에 남는 계약: 넘겨받은 task가 `executing`인지 확인 → 마지막 attempts 항목의 plan 실행·`execution` 기록(run) →
 `verifying` → 검증·`verification` 기록 → `succeeded | failed | cancelled`(verify) → 커밋마다 `pull --rebase` 후 push.
 
-lock 해제(--release <tbm>/<rct>): 점유는 push됐는데 스킬을 돌리기 전에 러너가 실패했을 때(플러그인·mcode 설치) 워크플로가
-  부른다. 그 task가 여전히 `executing`이고 마지막 attempts 항목에 `execution`이 없을 때만 `approved`로 되돌린다(같은
+lock 해제(--release <tbm>/<rct>): 점유는 push됐는데 스킬이 아무것도 기록하지 못하고 실패했을 때 워크플로가 부른다.
+  그 task가 여전히 `executing`이고 마지막 attempts 항목에 `execution`이 없을 때만 `approved`로 되돌린다(같은
   compare-and-set, 커밋 `execute(<tbm>/<rct>): release`). 실행이 시작됐거나 status가 바뀌었으면 아무것도 쓰지 않는다 —
   실행이 시작된 뒤의 되돌림은 무엇이 이미 반영됐는지 모르는 채로 다시 실행하게 만든다.
+  기록이 없어도 머지는 끝났을 수 있다(스킬은 머지 뒤 몇 분 지나 처음 기록을 push한다). 그래서 준비된 PR이 이미 머지됐거나
+  머지 여부를 확인하지 못하면 되돌리지 않고 종료 코드 1로 드러낸다 — task는 `executing`으로 남고 사람이 정리한다.
 
 GitHub 조회(PR·status)는 SOURCE_GITHUB_TOKEN(대상 레포 read)을 우선 쓰고, 없으면 GITHUB_TOKEN. 확인하지 못하면 승인 안 됨
 (fail-closed — select_execute_target.py와 같다).
@@ -169,9 +171,29 @@ def claim(repo: Path, sel: setg.Selection, gh, *, remote: str, branch: str,
     raise ClaimError(f"push가 {max_push_attempts}회 연속 거절됨 — 원격이 계속 움직이는 중")
 
 
-def release(repo: Path, key: str, *, remote: str, branch: str, max_push_attempts: int = 5,
+def merged_reason(attempt: dict, ghs) -> str | None:
+    """준비된 PR이 이미 머지됐거나(또는 확인 불가) approved로 되돌리면 안 되는 사유. 되돌려도 되면 None.
+
+    ghs는 차례로 시도할 GitHub 클라이언트 — 70분 돈 뒤면 앞에서 받은 1시간짜리 토큰이 만료됐을 수 있다.
+    """
+    url = (attempt.get("preparation") or {}).get("pullRequestUrl")
+    if not url:
+        return None  # 직접 액션 — 머지로 판정할 것이 없다
+    why = "GitHub 클라이언트 없음"
+    for gh in ghs:
+        ref, err = setg.fetch_pr(url, gh)
+        if err:
+            why = err[1]
+            continue
+        if ref["pr"].get("merged") or ref["pr"].get("merged_at"):
+            return f"{url} 이 이미 머지됨 — 실행 기록 없이 반영됐으므로 approved로 되돌리지 않음(사람이 정리)"
+        return None
+    return f"{url} 머지 여부를 확인하지 못함({why}) — approved로 되돌리지 않음(사람이 정리)"
+
+
+def release(repo: Path, key: str, *, ghs, remote: str, branch: str, max_push_attempts: int = 5,
             before_push=None) -> str:
-    """점유한 task를 실행 없이 approved로 되돌린다. 돌려주는 값: released | skipped:<사유>."""
+    """점유한 task를 실행 없이 approved로 되돌린다. 돌려주는 값: released | skipped:<사유> | blocked:<사유>."""
     model_id, _, task_id = key.partition("/")
     rel = f"{TASKS_DIR}/{model_id}.json"
     validator = task_validator(repo)
@@ -185,6 +207,9 @@ def release(repo: Path, key: str, *, remote: str, branch: str, max_push_attempts
         last = (task.get("attempts") or [{}])[-1]
         if isinstance(last, dict) and last.get("execution"):
             return "skipped:마지막 attempts 항목에 execution이 있음 — 실행이 시작된 task는 되돌리지 않음"
+        blocked = merged_reason(last if isinstance(last, dict) else {}, ghs)
+        if blocked:
+            return f"blocked:{blocked}"
         task["status"] = FROM_STATUS
         check_valid(validator, task, f"task {key}")
         (repo / rel).write_text(json.dumps(tasks, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -271,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--branch", default="main")
     p.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL") or setg.DEFAULT_API)
     p.add_argument("--release", default="", metavar="TBM/RCT",
-                   help="점유를 실행 없이 approved로 되돌린다(스킬 실행 전 러너 실패 시)")
+                   help="점유를 실행 없이 approved로 되돌린다(실행 기록이 없고 준비된 PR이 머지되지 않았을 때만)")
     p.add_argument("--no-sync", action="store_true",
                    help="첫 선정 전에 원격으로 reset하지 않는다(체크아웃 직후라 이미 최신일 때)")
     p.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
@@ -282,8 +307,10 @@ def main(argv: list[str] | None = None) -> int:
         if not re.fullmatch(r"tbm_[^/\s]+/rct_[^/\s]+", args.release.strip()):
             print(f"::error::--release는 tbm_.../rct_... 형태여야 함: {args.release}")
             return 2
+        tokens = [t for t in (os.environ.get("SOURCE_GITHUB_TOKEN"), os.environ.get("GITHUB_TOKEN")) if t]
+        ghs = [setg.GitHub(api=args.api_url, token=t) for t in [*tokens, None]]
         try:
-            result = release(args.repo, args.release.strip(), remote=args.remote, branch=args.branch)
+            result = release(args.repo, args.release.strip(), ghs=ghs, remote=args.remote, branch=args.branch)
         except ClaimError as exc:
             print(f"::error::{exc}")
             return 1
@@ -294,6 +321,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.summary_file:
             with open(args.summary_file, "a", encoding="utf-8") as fh:
                 fh.write(text)
+        if result.startswith("blocked:"):
+            print(f"::error::{args.release}: {result.split(':', 1)[1]}")
+            return 1
         return 0
 
     target = args.target.strip() or None
