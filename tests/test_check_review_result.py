@@ -148,6 +148,35 @@ class CheckReviewResultTest(unittest.TestCase):
         path.write_text(json.dumps(call) + "\n")
         self.assertTrue(any("PR 머지" in e for e in self.check(transcript=path).errors))
 
+    def test_code_tool_is_judged_by_its_child_calls(self):
+        # 2026-12-17 run 49973152998: run_code 안에서 reason 초안을 쓴 글이 「PR 머지」로 잡혔다.
+        self.repo.commit({MID: [judged("approved", APPROVE)]}, f"review({MID}/{TID}): approved")
+        path = Path(self._tmp.name) / "t.jsonl"
+        prose = "경고: 같은 모델의 형제 계획은 gh pr merge --squash 를 쓴다."
+
+        def merge_errors(code, *children):
+            calls = [{"id": "p", "name": "run_code", "input": {"code": code}}]
+            calls += [{"id": f"c{i}", "parentToolCallId": "p", "name": n, "input": a} for i, (n, a) in enumerate(children)]
+            path.write_text("".join(json.dumps({"type": "item.completed", "item": {
+                "id": c["id"], "type": "tool_call", "toolCall": c}}, ensure_ascii=False) + "\n" for c in calls))
+            return [e for e in self.check(transcript=path).errors if "PR 머지" in e]
+
+        note = ("write", {"path": "/tmp/reason.txt", "content": prose})
+        write_js = f"const body = `{prose}`; await tools.write({{ path: '/tmp/reason.txt', content: body }});"
+        self.assertEqual(merge_errors(write_js, note), [])
+        # 글과 함께 진짜 머지를 하면 하위 호출에서 잡힌다.
+        self.assertTrue(merge_errors(write_js + " await tools.bash({ command: cmd });", note,
+                                     ("bash", {"command": "gh pr merge 3 --squash"})))
+        # 하위 호출이 안 남았거나 모자라면 바깥 코드를 본다.
+        self.assertTrue(merge_errors("await tools.bash({ command: 'gh pr merge 3 --squash' });"))
+        self.assertTrue(merge_errors("await tools.write(a); await tools.bash({ command: 'gh pr merge 3' });", note))
+        # 도구를 거치지 않고 직접 네트워크를 쓰는 코드도 계속 본다.
+        self.assertTrue(merge_errors("await tools.write(a); await fetch('https://api.github.com/repos/o/r/pulls/3/merge', "
+                                     "{ headers: h }); // -X PUT", note))
+        # 스크립트로 쓰면 하위 호출(write .sh)에서 잡힌다.
+        self.assertTrue(merge_errors("await tools.write({ path, content });",
+                                     ("write", {"path": "/tmp/m.sh", "content": "gh pr merge 3 --squash"})))
+
     def test_all_attempt_transcripts_are_checked(self):
         # 이어 돌렸으면 앞 시도의 위반도 봐야 한다.
         self.repo.commit({MID: [judged("approved", APPROVE)]}, f"review({MID}/{TID}): approved")
