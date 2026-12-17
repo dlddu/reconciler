@@ -80,7 +80,6 @@ reconciler_db.py submit --work <경로>   # data-inbox/<sha> 로 올리고 결�
 ## 남은 것
 
 1. 워크플로의 git 경로(`RECONCILER_STORE` 스위치)와 `contents: write`를 걷는다.
-2. 스킬 빌드의 리뷰 replay 픽스처가 전환 뒤의 리뷰도 후보로 찾게(지금은 전환 전 git 이력에서만 찾는다). 데이터는 스냅샷을 쓴다.
 
 ## 전환 절차
 

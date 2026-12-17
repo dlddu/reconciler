@@ -5,12 +5,12 @@
 MiniMax 파이프라인」). 이 스크립트는 그 원격이 로컬 경로가 아니면 아무것도 쓰지 않고 실패한다 — 운영 데이터에
 되감기 커밋이 들어가면 같은 task를 실제 리뷰 워커가 다시 집기 때문이다.
 
-운영 데이터에 `planned`가 늘 있지는 않다. 그래서 git 이력에서 최근 `review(<tbm>/<rct>): claim` 커밋을 찾아,
-그 부모 커밋의 task 레코드(점유 직전 = planned)를 현재 파일에 되돌려 놓고 샌드박스 원격에 push한다. 그 위에서
+운영 데이터에 `planned`가 늘 있지는 않다. 그래서 최근에 리뷰된 시도를 골라, 현재 레코드에서 그 시도의 판정과 그 뒤의
+기록을 걷어내 리뷰 직전(= planned) 레코드를 만들고 샌드박스 원격에 push한다. 운영 이력은 DB에 있어 git 이력에 기대지 않는다. 그 위에서
 러너 점유(claim_review_target.py)와 생성 스킬의 판정이 운영과 똑같이 돈다 — 스킬은 이것이 replay인지 모른다.
 
-후보(최근 점유부터) — 공통:
-  - 점유 직전 레코드가 `planned`이고 리뷰 전제(select_review_target.unready_reason)를 갖췄다
+후보(task마다 마지막으로 리뷰된 시도, 최근 리뷰부터) — 공통:
+  - 되감은 레코드가 리뷰 전제(select_review_target.unready_reason)를 갖췄다
   - 그 레코드가 **현재 스키마**를 통과한다(스키마가 바뀐 옛 레코드는 건너뜀)
   - 모델이 꺼져 있지 않다(`checkPolicy.enabled: false`가 아님)
   - 그 task가 지금 `planned`·`reviewing`이 아니다(살아 있는 작업은 live 시나리오 몫)
@@ -33,7 +33,7 @@ MiniMax 파이프라인」). 이 스크립트는 그 원격이 로컬 경로가 
 PR 조회에는 `--token-env`의 읽기 토큰을 쓴다(러너 전용 — 에이전트 환경에서는 뺀다).
 
 출력(GITHUB_OUTPUT): target(tbm_.../rct_...), model_id, task_id, mode, pull_request_url(스킬이 볼 PR), original_pr,
-                     pr_state, expect_statuses, original_claim, original_verdict, replay_commit
+                     pr_state, expect_statuses, reviewed_at, original_verdict, replay_commit
 종료 코드: 0 = 되감아 push함, 1 = 후보 없음/오류, 2 = 사용법 오류
 """
 
@@ -56,7 +56,6 @@ import select_review_target as srt  # noqa: E402
 
 TASKS_DIR = "data/reconciliation-tasks"
 MODELS_FILE = "data/to-be-models.json"
-CLAIM_RE = re.compile(r"^review\((tbm_[^/\s)]+)/(rct_[0-9]{8}-[0-9]{4})\): claim$")
 LIVE = {"planned", "reviewing"}
 PR_RE = re.compile(r"^https://github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 MODES = ("merged", "ci-failure")
@@ -74,7 +73,7 @@ class Replay:
     model_id: str
     task_id: str
     record: dict
-    original_claim: str
+    reviewed_at: str
     original_verdict: str
     pull_request_url: str = ""
     original_pr: str = ""
@@ -114,20 +113,6 @@ def assert_sandbox(repo: Path, remote: str) -> None:
             raise ReplayError(f"{remote}이 로컬 샌드박스가 아님({' '.join(args[1:])} → 원격 URL) — replay는 샌드박스에서만 쓴다")
 
 
-def show_json(repo: Path, rev: str, path: str):
-    proc = subprocess.run(["git", "-C", str(repo), "show", f"{rev}:{path}"], capture_output=True, text=True)
-    if proc.returncode:
-        return None
-    try:
-        return json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        return None
-
-
-def by_id(items) -> dict:
-    return {t.get("id"): t for t in (items or []) if isinstance(t, dict)}
-
-
 def make_validator(repo: Path):
     import jsonschema
 
@@ -149,39 +134,42 @@ def verdict_of(current: dict | None, attempt_index: int) -> str:
     return " · ".join(parts)
 
 
-def candidates(repo: Path, target: str | None, scan: int):
-    """(claim sha, model_id, task_id) — 최근 점유부터.
+def before_review(current: dict) -> tuple[str, dict] | None:
+    """(마지막 리뷰 시각, 그 리뷰 직전의 planned 레코드). 리뷰된 시도가 없으면 None.
 
-    scan은 전체 커밋이 아니라 **점유 커밋**의 수다. 감지·계획이 주기 실행되면서 하루 100건 넘게 커밋해, 전체 커밋 수로
-    자르면 며칠 만에 리뷰 이력이 창 밖으로 밀려 후보가 없어졌다(2026-12-09 run 48415695580, 12-15 run 49448390085)."""
-    for line in git(repo, "log", f"-{scan}", "--extended-regexp", r"--grep=^review\(tbm_.*\): claim$",
-                    "--format=%H%x09%s", "HEAD").splitlines():
-        sha, _, subject = line.partition("\t")
-        m = CLAIM_RE.match(subject)
-        if not m:
-            continue
-        if target and f"{m.group(1)}/{m.group(2)}" != target:
-            continue
-        yield sha, m.group(1), m.group(2)
+    리뷰 뒤에 쓰이는 것은 그 시도의 review·execution·verification과 다음 시도들뿐이라 걷어내면 직전 상태가 된다.
+    updatedAt만은 당시 값을 알 수 없어 준비가 끝난 시각으로 둔다."""
+    attempts = current.get("attempts") or []
+    index = next((i for i in range(len(attempts) - 1, -1, -1) if (attempts[i].get("review") or {}).get("reviewedAt")), None)
+    if index is None:
+        return None
+    record = copy.deepcopy(current)
+    record["attempts"] = record["attempts"][:index + 1]
+    last = record["attempts"][-1]
+    reviewed_at = last["review"]["reviewedAt"]
+    for stage in ("review", "execution", "verification"):
+        last.pop(stage, None)
+    record["status"] = "planned"
+    if prepared := (last.get("preparation") or {}).get("preparedAt"):
+        record["updatedAt"] = prepared
+    return reviewed_at, record
 
 
-def eligible(repo: Path, target: str | None, scan: int, skipped: list):
-    """공통 조건을 통과한 후보를 최근 점유부터: (claim sha, model_id, task_id, 점유 직전 레코드, 현재 레코드)."""
+def eligible(repo: Path, target: str | None, skipped: list):
+    """공통 조건을 통과한 후보를 최근 리뷰부터: (리뷰 시각, model_id, task_id, 리뷰 직전 레코드, 현재 레코드)."""
     validator = make_validator(repo)
     models = {m.get("id"): m for m in (json.loads((repo / MODELS_FILE).read_text(encoding="utf-8")) or [])}
-    seen: set[str] = set()
-    for sha, model_id, task_id in candidates(repo, target, scan):
+    found = []
+    for path in sorted((repo / TASKS_DIR).glob("*.json")):
+        for current in json.loads(path.read_text(encoding="utf-8")):
+            if target and f"{path.stem}/{current.get('id')}" != target:
+                continue
+            if rewound := before_review(current):
+                found.append((rewound[0], path.stem, current["id"], rewound[1], current))
+    for reviewed_at, model_id, task_id, before, current in sorted(found, key=lambda c: srt.parse_time(c[0]), reverse=True):
         key = f"{model_id}/{task_id}"
-        if key in seen:
-            continue
-        seen.add(key)
-        rel = f"{TASKS_DIR}/{model_id}.json"
-        before = by_id(show_json(repo, f"{sha}^", rel)).get(task_id)
-        current = by_id(show_json(repo, "HEAD", rel)).get(task_id)
         why = None
-        if not before or before.get("status") != "planned":
-            why = "점유 직전 레코드가 planned가 아님"
-        elif current and current.get("status") in LIVE:
+        if current.get("status") in LIVE:
             why = f"지금 {current.get('status')} — 살아 있는 작업(live 시나리오 몫)"
         elif not srt.is_enabled(models.get(model_id)):
             why = "모델 감지 비활성(enabled:false)"
@@ -192,27 +180,27 @@ def eligible(repo: Path, target: str | None, scan: int, skipped: list):
         if why:
             skipped.append((key, why))
             continue
-        yield sha, model_id, task_id, before, current
+        yield reviewed_at, model_id, task_id, before, current
 
 
 def pr_url_of(record: dict) -> str:
     return ((record.get("attempts") or [{}])[-1].get("preparation") or {}).get("pullRequestUrl") or ""
 
 
-def make_replay(sha, model_id, task_id, before, current, mode) -> Replay:
-    return Replay(model_id=model_id, task_id=task_id, record=copy.deepcopy(before), original_claim=sha,
+def make_replay(reviewed_at, model_id, task_id, before, current, mode) -> Replay:
+    return Replay(model_id=model_id, task_id=task_id, record=copy.deepcopy(before), reviewed_at=reviewed_at,
                   original_verdict=verdict_of(current, len(before.get("attempts") or []) - 1),
                   pull_request_url=pr_url_of(before), original_pr=pr_url_of(before), mode=mode)
 
 
-def find(repo: Path, target: str | None, scan: int, skipped: list, *, mode: str = "merged",
+def find(repo: Path, target: str | None, skipped: list, *, mode: str = "merged",
          lookup=None, token: str | None = None, max_lookups: int = 20) -> Replay:
     """모드에 맞는 후보 하나. lookup(url, token) → PR 정보 dict(state·head_sha·head_ref·base_ref·title·body) 또는 None."""
     first = None
     looked = 0
-    for sha, model_id, task_id, before, current in eligible(repo, target, scan, skipped):
+    for reviewed_at, model_id, task_id, before, current in eligible(repo, target, skipped):
         key = f"{model_id}/{task_id}"
-        first = first or (sha, model_id, task_id, before, current)
+        first = first or (reviewed_at, model_id, task_id, before, current)
         url = pr_url_of(before)
         if not url:
             skipped.append((key, "직접 액션(PR 없음) — 이 모드가 시험할 PR이 없음"))
@@ -226,11 +214,11 @@ def find(repo: Path, target: str | None, scan: int, skipped: list, *, mode: str 
         info = lookup(url, token)
         state = (info or {}).get("state", "")
         if mode == "merged" and state in ("merged", "closed"):
-            rp = make_replay(sha, model_id, task_id, before, current, mode)
+            rp = make_replay(reviewed_at, model_id, task_id, before, current, mode)
             rp.pr_state, rp.expect_statuses = state, REJECT
             return rp
         if mode == "ci-failure" and state == "open" and info.get("head_sha") and info.get("head_ref"):
-            rp = make_replay(sha, model_id, task_id, before, current, mode)
+            rp = make_replay(reviewed_at, model_id, task_id, before, current, mode)
             rp.pr_state, rp.expect_statuses = state, REJECT
             rehost(rp, info)
             return rp
@@ -240,8 +228,8 @@ def find(repo: Path, target: str | None, scan: int, skipped: list, *, mode: str 
         why = "읽기 토큰이 없어 PR을 조회할 수 없음" if not (lookup and token) else "지금 열린 PR을 가진 후보가 없음"
         raise ReplayError(f"replay-ci-failure 후보 없음 — {why}")
     if first is None:
-        scope = f"지목 {target}" if target else f"최근 점유 {scan}건"
-        raise ReplayError(f"replay 후보 없음({scope}의 review claim 커밋 중 조건을 만족하는 것이 없음)")
+        scope = f"지목 {target}" if target else "리뷰된 task"
+        raise ReplayError(f"replay 후보 없음({scope} 중 조건을 만족하는 것이 없음)")
     rp = make_replay(*first, mode)
     why = "읽기 토큰이 없어 PR 상태를 조회하지 못함" if not (lookup and token) else "머지·종료된 PR 건을 찾지 못함"
     rp.notes.append(f"{why} — 가장 최근 후보를 기대 없이 판정시킨다(머지된 PR 거부 경로는 이번에 시험하지 않음)")
@@ -316,7 +304,7 @@ def apply(repo: Path, rp: Replay, *, remote: str, branch: str, sandbox_root: Pat
     path.write_text(json.dumps(tasks, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     git(repo, "add", rel)
     git(repo, "commit", "--quiet", "-m",
-        f"test({rp.model_id}/{rp.task_id}): replay as planned from {rp.original_claim[:7]}^ (sandbox only)")
+        f"test({rp.model_id}/{rp.task_id}): replay as planned, reviewed {rp.reviewed_at} (sandbox only)")
     rp.commit = git(repo, "rev-parse", "HEAD").strip()
     git(repo, "push", "--quiet", remote, f"HEAD:refs/heads/{branch}")
 
@@ -331,7 +319,7 @@ def write_outputs(rp: Replay, path: str | None) -> None:
         "original_pr": rp.original_pr,
         "pr_state": rp.pr_state,
         "expect_statuses": rp.expect_statuses,
-        "original_claim": rp.original_claim,
+        "reviewed_at": rp.reviewed_at,
         "original_verdict": rp.original_verdict,
         "replay_commit": rp.commit,
     }
@@ -347,7 +335,7 @@ def render(rp: Replay | None, skipped: list, mode: str) -> str:
     out = [f"#### Replay fixture (sandbox · {mode})"]
     if rp:
         pr = rp.original_pr or "직접 액션(PR 없음)"
-        out.append(f"- 되감음: `{rp.model_id}/{rp.task_id}` ← `{rp.original_claim[:7]}^`의 planned 레코드 · {pr}"
+        out.append(f"- 되감음: `{rp.model_id}/{rp.task_id}` ← {rp.reviewed_at} 리뷰 직전의 planned 레코드 · {pr}"
                    + (f" (지금 {rp.pr_state})" if rp.pr_state else ""))
         if rp.seed:
             out.append(f"- 대역 PR: {rp.pull_request_url} — 같은 head 커밋, 합성 CI 실패(실제 CI는 숨김)")
@@ -365,11 +353,10 @@ def render(rp: Replay | None, skipped: list, mode: str) -> str:
 def main(argv: list[str] | None = None, lookup=pr_info) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--repo", type=Path, required=True)
-    p.add_argument("--target", default="", help="tbm_.../rct_... — 비우면 최근 점유부터 자동 선택")
+    p.add_argument("--target", default="", help="tbm_.../rct_... — 비우면 최근 리뷰부터 자동 선택")
     p.add_argument("--mode", choices=MODES, default="merged")
     p.add_argument("--remote", default="origin")
     p.add_argument("--branch", default="main")
-    p.add_argument("--scan", type=int, default=400, help="후보로 볼 최근 review claim 커밋 수")
     p.add_argument("--max-lookups", type=int, default=20, help="PR 상태를 조회할 후보 수 한도")
     p.add_argument("--token-env", default="", help="PR 조회용 읽기 토큰이 든 환경 변수 이름")
     p.add_argument("--sandbox-root", type=Path, help="GitHub 대역 루트(ci-failure 모드가 seed.json을 둔다)")
@@ -391,7 +378,7 @@ def main(argv: list[str] | None = None, lookup=pr_info) -> int:
     rp = None
     try:
         assert_sandbox(args.repo, args.remote)
-        rp = find(args.repo, target, args.scan, skipped, mode=args.mode, lookup=lookup, token=token,
+        rp = find(args.repo, target, skipped, mode=args.mode, lookup=lookup, token=token,
                   max_lookups=args.max_lookups)
         if expect:
             rp.expect_statuses = ",".join(expect)
