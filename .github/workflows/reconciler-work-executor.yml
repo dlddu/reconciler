@@ -196,6 +196,8 @@ jobs:
           MODEL_ID: ${{ steps.claim.outputs.model_id }}
           CLAIM_COMMIT: ${{ steps.claim.outputs.claim_commit }}
           ENV_NOTE: "MCP 서버 `k3s`가 연결돼 있다. 대상 레포는 task의 preparation(repository·pullRequestUrl)이 가리키는 GitHub 레포다."
+          STALL_REPO: ${{ github.workspace }}/ws/reconciler
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           test "$(git -C ws/reconciler rev-parse HEAD)" = "$CLAIM_COMMIT"
           echo "base=$CLAIM_COMMIT" >> "$GITHUB_OUTPUT"
@@ -205,7 +207,8 @@ jobs:
               harness/.github/minimax/work-executor-run-prompt.md > "$OUT/logs/prompt.md"
           sed -e "s#{{TASK_ID}}#$TASK_ID#g" -e "s#{{MODEL_ID}}#$MODEL_ID#g" -e "s#{{CLAIM_COMMIT}}#$CLAIM_COMMIT#g" \
               harness/.github/minimax/work-executor-resume-prompt.md > "$OUT/logs/resume-prompt.md"
-          # 재시도 가능한 오류(제공자 upstream 500 등)로 끊기면 같은 세션을 이어서 한 번 더 — run_mcode.sh 머리말.
+          # 재시도 가능한 오류(제공자 upstream 500 등)로 끊기거나, 도구 호출이 글자로 나가 기록 없이 턴이 끝나면 같은 세션을
+          # 이어서 최대 3번 더 — run_mcode.sh 머리말.
           MCODE_UNSET="ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL SOURCE_GITHUB_TOKEN MARKETPLACE_TOKEN" \
             harness/.github/scripts/run_mcode.sh "$OUT/logs/prompt.md" "$OUT/logs/resume-prompt.md" "$OUT/logs" \
             "$GITHUB_WORKSPACE/ws" 4200
@@ -222,10 +225,11 @@ jobs:
           BASE: ${{ steps.run.outputs.base }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          transcripts=(); for f in "$OUT"/logs/transcript*.jsonl; do transcripts+=(--transcript "$f"); done
           set +e
           python3 harness/.github/scripts/check_executor_result.py --repo ws/reconciler --base "$BASE" \
             --model-id "$MODEL_ID" --task-id "$TASK_ID" --claim-subject "$CLAIM_MESSAGE" \
-            --require-pushed --transcript "$OUT/logs/transcript.jsonl" --transcript "$OUT/logs/transcript-attempt1.jsonl" \
+            --require-pushed "${transcripts[@]}" \
             --report "$OUT/check-report.md" --json "$OUT/check-report.json" --patch "$OUT/result.patch"
           code=$?
           set -e
@@ -236,13 +240,15 @@ jobs:
       # 점유 뒤 실패했는데 task가 실행 기록 없이 executing으로 남았으면(플러그인·mcode 설치 실패, 또는 스킬이 아무것도
       # 기록하기 전에 끊김 — 제공자 오류 등) 아무도 풀 수 없다. 그때 러너가 approved로 되돌린다. release는 마지막 attempt에
       # execution이 있으면 아무것도 쓰지 않는다 — 실행이 시작된 기록이 있는 task는 이미 반영된 것을 모르는 채 다시 실행하게
-      # 만들므로 되돌리지 않는다(그 뒤의 상태는 스킬 기록이고, 점검이 판정한다).
+      # 만들므로 되돌리지 않는다(그 뒤의 상태는 스킬 기록이고, 점검이 판정한다). 기록이 없어도 준비된 PR이 이미 머지됐거나
+      # 확인하지 못하면 되돌리지 않고 이 스텝이 실패한다. SOURCE_GITHUB_TOKEN이 만료됐으면 워크플로 토큰으로 확인한다.
       - name: Release claim on failure
         if: failure() && steps.claim.outputs.claimed == 'true'
         env:
           TASK_ID: ${{ steps.claim.outputs.task_id }}
           MODEL_ID: ${{ steps.claim.outputs.model_id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 harness/.github/scripts/claim_execute_target.py --repo ws/reconciler --branch "$DEFAULT_BRANCH" \
             --release "$MODEL_ID/$TASK_ID" --summary-file "$OUT/logs/release.md"
