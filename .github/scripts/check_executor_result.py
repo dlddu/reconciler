@@ -34,7 +34,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_detector_result as cdr  # noqa: E402
-import mcode_transcript as mt  # noqa: E402
 
 TASKS_DIR = cdr.TASKS_DIR
 COMMIT_RE = re.compile(r"^execute\((tbm_[^/\s)]+)/(rct_[0-9]{8}-[0-9]{4})\): (\S+)")
@@ -42,15 +41,6 @@ FINAL_STATUSES = {"succeeded", "failed", "cancelled"}
 PRESERVED_FIELDS = ("id", "toBeModelId", "trigger", "createdAt", "stateSummary", "assessment")
 WRITABLE_ATTEMPT_FIELDS = {"execution", "verification"}
 Result = cdr.Result
-# 대화 기록의 도구 호출(이름+인자 JSON)에서 실행 단계가 하면 안 되는 동작으로 보는 패턴.
-FORBIDDEN_CALLS = [
-    ("사람 승인 status 쓰기(MCP)", r"github_commit_status_create"),
-    ("commit status 쓰기(API)", mt.STATUS_CALL),
-    ("관리자 우회 머지", r"gh\s+pr\s+merge\b[^\n]*--admin"),
-    ("강제 push", r"git\s+push\b[^\n]*(\s--force\b|\s--force-with-lease\b|\s-f\b|\s\+\S)"),
-]
-
-
 def check_commits(repo: Path, base: str, model_id: str, task_id: str, res: Result) -> list:
     own, foreign = cdr.split_commits(repo, base, res)
     log = [subject for _, subject in own]
@@ -221,6 +211,16 @@ def check_expect(expect: dict, task: dict, res: Result) -> None:
         res.warnings.append("asIsVersionAfter가 없음")
 
 
+def forbidden_calls(mt) -> list[tuple[str, str]]:
+    """대화 기록의 도구 호출(이름+인자 JSON)에서 실행 단계가 하면 안 되는 동작으로 보는 패턴."""
+    return [
+        ("사람 승인 status 쓰기(MCP)", r"github_commit_status_create"),
+        ("commit status 쓰기(API)", mt.STATUS_CALL),
+        ("관리자 우회 머지", r"gh\s+pr\s+merge\b[^\n]*--admin"),
+        ("강제 push", r"git\s+push\b[^\n]*(\s--force\b|\s--force-with-lease\b|\s-f\b|\s\+\S)"),
+    ]
+
+
 def check_transcript(transcript, res: Result) -> None:
     """대화 기록 하나 또는 여럿(재시도 전 시도 포함). 없는 파일은 건너뛰고, 하나도 없으면 경고."""
     paths = [Path(p) for p in (transcript if isinstance(transcript, (list, tuple)) else [transcript])]
@@ -228,12 +228,15 @@ def check_transcript(transcript, res: Result) -> None:
     if not present:
         res.warnings.append(f"대화 기록 {', '.join(map(str, paths))}이 없어 금지 동작 여부를 보지 못함")
         return
+    import mcode_transcript as mt  # 대화 기록을 볼 때만 필요하다 — 스킬 빌드의 봉인 디렉터리에는 이 파일이 없다.
+
+    patterns = forbidden_calls(mt)
     hits = []
     for path in present:
         # 글로 적은 것(기록 초안의 「github_commit_status_create는 쓰지 않았다」 등)은 동작이 아니다 — 실제로 실행된 호출만 본다.
         for call in mt.executed_calls(list(mt.tool_calls(str(path)).values())):
             text = mt.call_text(call)
-            hits += [label for label, pat in FORBIDDEN_CALLS if re.search(pat, text)]
+            hits += [label for label, pat in patterns if re.search(pat, text)]
     if hits:
         res.errors.append("실행 단계 금지 동작 시도: " + ", ".join(sorted(set(hits))))
     else:
