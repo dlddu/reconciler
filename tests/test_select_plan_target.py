@@ -346,6 +346,7 @@ class SelectPlanTargetTest(unittest.TestCase):
         self.assertIn("`tbm_a/rct_20261001-0001`", summary)
 
 
+@unittest.skipUnless((ROOT / "data" / "to-be-models.json").exists(), "운영 데이터는 DB에 있다 — 스냅샷을 펼친 checkout에서만")
 class RealDataTest(unittest.TestCase):
     def test_runs_against_real_repo_data(self):
         """레포의 실제 data/로 선정이 끝까지 돌아야 하고, 고른 task는 실제로 계획 대상이어야 한다."""

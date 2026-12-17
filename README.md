@@ -29,13 +29,13 @@ templates/                          # 반복 등록되는 모델 유형의 표�
   comment-necessity.tbm.md          # 주석 필요성 (필요 사유 없는 주석 제거)
   pr-manual-approval.tbm.md         # PR 수동 승인 (정책 ↔ 판정기 ↔ ruleset · 케이스 신선도)
   data-model.tbm.md                 # 데이터 모델 (ERD ↔ 스키마 · 쿼리 패턴 ↔ 코드 · 패턴 ↔ 인덱스)
-data/                               # 전환 시점의 사본 — 운영 데이터의 원본은 DB(db/README.md)
+data/                               # main에는 없다 — 운영 데이터의 원본은 DB, 사본은 data-snapshot 브랜치(db/README.md)
   to-be-models.json                 # ToBeModel (배열)
   reconciliation-tasks/             # task: to-be 모델(toBeModelId)별로 파일 분리
     <toBeModelId>.json
 db/                                 # 운영 데이터 DB 저장소(원본) — schema.sql, 설계·절차는 db/README.md
 docs/                               # GitHub Pages 원본 폴더 (main /docs)
-  index.html                        # data/·templates/ 브라우징용 정적 웹페이지 (데이터는 raw에서 읽음)
+  index.html                        # data/·templates/ 브라우징용 정적 웹페이지 (데이터는 data-snapshot 브랜치의 raw에서 읽음)
   .nojekyll                         # 브랜치 배포로 되돌릴 때 Jekyll을 타지 않게(Actions 배포에서는 쓰지 않음)
 tests/                              # docs/index.html 동작 테스트 (node --test), 워크플로 선정 스크립트 테스트 (python3 -m unittest)
 .github/workflows/                  # 단계 스킬별 workflow_dispatch 워크플로

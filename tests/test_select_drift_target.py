@@ -379,6 +379,7 @@ class HelpersTest(unittest.TestCase):
         self.assertFalse(sdt.version_matches("abd", "abc"))
         self.assertFalse(sdt.version_matches(None, "abc"))
 
+    @unittest.skipUnless((ROOT / "data" / "to-be-models.json").exists(), "운영 데이터는 DB에 있다 — 스냅샷을 펼친 checkout에서만")
     def test_runs_against_real_repo_data(self):
         """레포의 실제 data/는 파싱·분류 단계에서 깨지지 않아야 한다(버전 계산 전까지)."""
         models, tasks = sdt.load_state(ROOT)

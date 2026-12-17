@@ -43,6 +43,7 @@ class TargetRepositoriesTest(unittest.TestCase):
         self.write([{"id": "tbm_a", "asIs": {"dataSources": [{"repository": "dlddu/reconciler"}]}}])
         self.assertEqual(tr.main([str(self.repo)]), 1)
 
+    @unittest.skipUnless((ROOT / "data" / "to-be-models.json").exists(), "운영 데이터는 DB에 있다 — 스냅샷을 펼친 checkout에서만")
     def test_live_data_has_targets(self):
         live = tr.target_repositories(ROOT, "dlddu", {"reconciler"})
         self.assertIn("pocket-aide", live)

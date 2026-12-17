@@ -2,7 +2,7 @@
 
 `data/`의 ToBeModel·ReconciliationTask를 docstore의 SQLite DB로 옮긴다. 스키마·템플릿·워크플로·스크립트는 git에 남는다.
 
-**상태: 전환됨(2026-12-17).** 운영 데이터의 원본은 DB다. main의 `data/`는 전환 시점의 사본이라 고쳐도 반영되지 않는다.
+**상태: 전환됨(2026-12-17).** 운영 데이터의 원본은 DB다. main에는 `data/`가 없고, 다시 만들어도 반영되지 않는다.
 저장소 변수 `RECONCILER_STORE=db`가 이 경로를 켠다.
 
 ## 풀려는 문제
@@ -79,7 +79,7 @@ reconciler_db.py submit --work <경로>   # data-inbox/<sha> 로 올리고 결�
 
 ## 남은 것
 
-1. main에서 `data/`를 지우고 워크플로의 git 경로와 `contents: write`를 걷는다.
+1. 워크플로의 git 경로(`RECONCILER_STORE` 스위치)와 `contents: write`를 걷는다.
 2. 스킬 빌드의 리뷰 replay 픽스처가 전환 뒤의 리뷰도 후보로 찾게(지금은 전환 전 git 이력에서만 찾는다). 데이터는 스냅샷을 쓴다.
 
 ## 전환 절차
@@ -90,7 +90,8 @@ reconciler_db.py submit --work <경로>   # data-inbox/<sha> 로 올리고 결�
 2. 「Data Import」를 돌린다(이관 + 대조). 실패하면 멈춘다.
 3. `RECONCILER_STORE=db`를 켜고 「Data Snapshot」을 한 번 돌린다.
 4. 단계마다 수동으로 한 번씩 돌려 확인한 뒤 주기를 켠다.
-5. 안정되면 main에서 `data/`를 지우고(이전 이력은 git에 남는다) 워크플로의 git 경로와 `contents: write`를 걷는다.
+5. main에서 `data/`를 지운다 — 예전 방식으로 기록하는 세션이 있으면 충돌로 드러난다. 안정되면 워크플로의 git 경로와
+   `contents: write`를 걷는다.
 
 **되돌리기**: 주기를 멈추고 `export` 결과의 `data/`(`.snapshot.json` 제외)를 main에 커밋한 뒤 `RECONCILER_STORE`와
 `data-snapshot` 브랜치를 지우고 스킬·트리거 변경을 되돌린다. 전환 뒤의 변경도 함께 돌아온다.
