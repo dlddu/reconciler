@@ -2,7 +2,8 @@
 
 `data/`의 ToBeModel·ReconciliationTask를 docstore의 SQLite DB로 옮긴다. 스키마·템플릿·워크플로·스크립트는 git에 남는다.
 
-**상태: 전환 전.** 저장소 변수 `RECONCILER_STORE`가 `db`일 때만 워크플로가 DB를 쓴다. 변수가 없으면 git의 `data/`를 그대로 쓴다.
+**상태: 전환됨(2026-12-17).** 운영 데이터의 원본은 DB다. main의 `data/`는 전환 시점의 사본이라 고쳐도 반영되지 않는다.
+저장소 변수 `RECONCILER_STORE=db`가 이 경로를 켠다.
 
 ## 풀려는 문제
 
@@ -76,12 +77,10 @@ reconciler_db.py submit --work <경로>   # data-inbox/<sha> 로 올리고 결�
 
 데이터 브라우저는 이 브랜치가 있으면 거기서, 없으면 main에서 읽는다. 그래서 브랜치는 전환할 때 처음 만든다.
 
-## 전환 전에 남은 것
+## 남은 것
 
-1. 서버 OIDC 규칙과 테넌트 배정(위 「접근 권한」).
-2. flux-cd-apps `reconciler-trigger`의 사전 확인이 `data/`를 `data-snapshot` 브랜치에서 읽게.
-3. plugin-marketplace의 `reconciler-repo-access`가 사람 세션에서 `open`·`submit`을 쓰게.
-4. 스킬 빌드의 리뷰 replay 픽스처가 전환 뒤의 리뷰도 후보로 찾게(지금은 전환 전 git 이력에서만 찾는다). 데이터는 스냅샷을 쓴다.
+1. main에서 `data/`를 지우고 워크플로의 git 경로와 `contents: write`를 걷는다.
+2. 스킬 빌드의 리뷰 replay 픽스처가 전환 뒤의 리뷰도 후보로 찾게(지금은 전환 전 git 이력에서만 찾는다). 데이터는 스냅샷을 쓴다.
 
 ## 전환 절차
 
