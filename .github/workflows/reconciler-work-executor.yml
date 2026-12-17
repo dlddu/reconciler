@@ -20,14 +20,26 @@
 #   서버 MCP_GITHUB_OIDC_RULES에 이 파일(.github/workflows/reconciler-work-executor.yml) 규칙:
 #     github_app_installation_token(필수) — githubToken 상한: 대상 레포(reconciler 제외) contents·pull_requests write,
 #       statuses·checks·actions·metadata read(머지 직전 CI·사람 승인 확인), plugin-marketplace read.
-#     계획이 쓰는 k8s 도구(resource_get·resource_list 관측, 직접 액션이면 resource_patch 등), ping(권장).
+#     계획이 쓰는 k8s 도구(resource_get·resource_list 관측, 직접 액션이면 resource_patch 등), ping(권장),
+#     pocket_aide_notification_send(circuit-breaker 알림 — 없으면 비활성화만 되고 알림은 안 간다).
 #     github_commit_status_create는 주지 않는다 — 무인 단계는 사람 승인 status를 만들지 않는다(README 「실행 전 사람 승인」).
 #   plugin-marketplace의 plugins/reconciler-data-plane에 MiniMax 실행 스킬(skills/reconciler-work-executor)이 있어야 한다(0.7.0~).
 name: "Reconciler · Work Executor"
+# 주기 실행(source=k3s-cron)은 제목으로 구분한다 — 아래 circuit-breaker가 이 제목으로 그 실행만 골라 센다.
+run-name: ${{ inputs.source == 'k3s-cron' && 'Reconciler · Work Executor (k3s-cron)' || 'Reconciler · Work Executor' }}
 
 on:
+  # ── 주기 실행 ─────────────────────────────────────────────────────────────────────────────
+  # 주기는 flux-cd-apps의 CronWorkflow(apps/reconciler-trigger)가 쥐고, 실행할 대상이 있을 때만(같은 select_execute_target.py로
+  # 사전 확인) 이 워크플로를 source=k3s-cron으로 dispatch 한다 — 감지·계획·리뷰와 같은 구성(README 「실행 스킬 MiniMax 파이프라인」).
+  # 리뷰가 사람 승인 없이 승인한 task는 이 경로로 사람을 거치지 않고 머지된다. 사람 승인이 필요한 task는 그 status가 붙을 때까지
+  # 대상이 아니다. 아래 circuit-breaker job이 주기 실행의 연속 실패를 세어 이 워크플로를 스스로 끈다.
   workflow_dispatch:
     inputs:
+      source:
+        description: "실행 출처. k3s CronWorkflow는 'k3s-cron'을 넘긴다(circuit-breaker가 이 실행만 센다). 사람이 돌릴 땐 비워 둔다"
+        required: false
+        default: ""
       target_id:
         description: "실행할 대상 지목(<tbm_id>/<rct_id>, 모호하지 않은 rct_..., 또는 tbm_... 모델). 비우면 자동 선정"
         required: false
@@ -58,6 +70,7 @@ env:
   MCODE_VERSION: latest # npm dist-tag — 실제 설치된 버전은 Set up MiniMax Code 출력·요약에 남는다
   MCP_URL: ${{ vars.HOMELAB_K3S_MCP_URL || 'https://homelab-k3s-mcp.llkm.nl/mcp' }}
   MCP_AUDIENCE: ${{ vars.HOMELAB_K3S_MCP_AUDIENCE || 'homelab-k3s-mcp' }}
+  MCP_PROXY_PORT: "8765"
 
 jobs:
   execute:
@@ -298,3 +311,79 @@ jobs:
           path: ${{ runner.temp }}/out
           if-no-files-found: warn
           retention-days: 14
+
+  # ── 연속 실패 시 자동 비활성화 (주기 실행과 함께 켬) ──────────────────────────────────────────
+  # GitHub는 실패 횟수로 워크플로를 끄지 않는다. 그래서 주기 실행(source=k3s-cron)이 실패하면 이 job이 최근 주기
+  # 실행을 세어, FAILURE_THRESHOLD번 연속 실패면 이 워크플로를 끄고(gh workflow disable) PocketAide로 알린다.
+  #   - 실패로 세는 것: 결론이 failure인 주기 실행(MCP 연결·MiniMax 오류·점유 오류·결과 점검 실패).
+  #     대상 없음·점유 경쟁 패배는 성공으로 끝나므로 세지 않는다.
+  #   - 주기 실행은 run-name 「Reconciler · Work Executor (k3s-cron)」으로 고른다. 사람의 수동 실행(source 비움)은
+  #     세지도, 연속을 끊지도 않는다. 주기 실행 중간에 성공이나 취소가 한 번이라도 있으면 거기서 끊긴다.
+  #   - 다시 켜기: Actions 화면의 Enable workflow 또는 `gh workflow enable reconciler-work-executor.yml`.
+  #   - 알림은 homelab-k3s-mcp OIDC 규칙의 이 워크플로 규칙에 있는 pocket_aide_notification_send로 보낸다(그 규칙에
+  #     도구가 없으면 경고만 남는다). 알림이 실패해도 비활성화는 이미 끝난 뒤다.
+  #
+  circuit-breaker:
+    name: Disable after repeated scheduled failures
+    needs: [execute]
+    if: failure() && inputs.source == 'k3s-cron'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write   # 워크플로 비활성화
+      id-token: write  # PocketAide 알림(homelab-k3s-mcp OIDC)
+    env:
+      FAILURE_THRESHOLD: "3"
+      WORKFLOW_FILE: reconciler-work-executor.yml
+    steps:
+      - name: Count consecutive scheduled failures
+        id: count
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PERIODIC_TITLE: "Reconciler · Work Executor (k3s-cron)"
+        run: |
+          # 이 실행은 아직 진행 중이라 목록에 없다 → 1부터 세고, 완료된 이전 주기 실행을 최신순으로 이어서 센다.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_FILE/runs?event=workflow_dispatch&status=completed&per_page=50" \
+            --jq '.workflow_runs[] | select(.display_title == env.PERIODIC_TITLE) | .conclusion' > previous.txt
+          n=1
+          while read -r conclusion; do
+            [ "$conclusion" = failure ] || break
+            n=$((n + 1))
+          done < previous.txt
+          echo "consecutive=$n" >> "$GITHUB_OUTPUT"
+          echo "연속 주기 실행 실패: $n / $FAILURE_THRESHOLD"
+
+      - name: Disable workflow
+        id: disable
+        if: fromJSON(steps.count.outputs.consecutive) >= fromJSON(env.FAILURE_THRESHOLD)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow disable "$WORKFLOW_FILE" -R "$GITHUB_REPOSITORY"
+          echo "### 🚫 ${{ steps.count.outputs.consecutive }}회 연속 주기 실행 실패 — 워크플로 비활성화" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout harness
+        if: steps.disable.outcome == 'success'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Notify PocketAide
+        if: steps.disable.outcome == 'success'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COUNT: ${{ steps.count.outputs.consecutive }}
+        run: |
+          nohup python3 .github/scripts/mcp_oidc_proxy.py --upstream "$MCP_URL" --audience "$MCP_AUDIENCE" \
+            --port "$MCP_PROXY_PORT" > proxy.log 2>&1 &
+          for _ in $(seq 1 30); do grep -q listening proxy.log && break; sleep 1; done
+          args=$(python3 - <<'PY'
+          import json, os
+          body = "주기 실행 %s회 연속 실패로 워크플로를 껐습니다. 마지막 실패: %s" % (os.environ["COUNT"], os.environ["RUN_URL"])
+          print(json.dumps({"title": "reconciler work-executor 자동 비활성화", "body": body,
+                            "requester": "reconciler-work-executor 워크플로 circuit-breaker"}, ensure_ascii=False))
+          PY
+          )
+          python3 .github/scripts/mcp_call.py --url "http://127.0.0.1:$MCP_PROXY_PORT/mcp" \
+            call pocket_aide_notification_send --args "$args" || echo "::warning::PocketAide 알림 실패(비활성화는 완료)"
