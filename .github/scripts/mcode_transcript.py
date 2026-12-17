@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import collections
 import json
+import re
 import sys
 
 
@@ -44,6 +45,48 @@ def tool_calls(path: str) -> dict[str, dict]:
         if item.get("type") == "tool_call" and isinstance(item.get("toolCall"), dict):
             calls[item.get("id") or str(len(calls))] = item["toolCall"]
     return calls
+
+
+# 파일 쓰기 도구로 글(거부 comment·reason 초안 등)을 쓰는 것은 실행이 아니다 — 계획의 머지 명령을 인용한 거부 사유가
+# 「PR 머지」로 잡혔다(2026-11-25 skill-build run 45522275155 replay). 스크립트(.sh·.py 등)는 나중에 실행되므로 계속 본다.
+FILE_WRITE_TOOLS = {"write", "edit", "multiedit"}
+PROSE_SUFFIXES = (".txt", ".md", ".json")
+
+
+def is_prose_write(call: dict) -> bool:
+    if str(call.get("name", "")).lower() not in FILE_WRITE_TOOLS:
+        return False
+    args = call.get("input") or call.get("arguments") or {}
+    path = str(args.get("path") or args.get("file_path") or "") if isinstance(args, dict) else ""
+    return path.lower().endswith(PROSE_SUFFIXES)
+
+
+# 코드 실행 도구(run_code)는 그 안에서 부른 도구를 하위 호출(parentToolCallId)로 하나씩 따로 남긴다. 바깥 코드에는 실행되지 않는
+# 글(reason 초안 등)도 섞여 있어, 승인 사유의 「gh pr merge --squash를 쓴다」가 「PR 머지」로 잡혔다(2026-12-17 run 49973152998).
+# 그래서 안에서 부른 도구가 모두 하위 호출로 남았으면 바깥 코드는 빼고 하위 호출만 본다. 하위 호출이 모자라거나 코드가 도구를
+# 거치지 않고 직접 네트워크·프로세스를 쓸 수 있으면 바깥 코드도 계속 본다.
+CODE_TOOLS = {"run_code"}
+CODE_TOOL_CALL_RE = re.compile(r"\btools\s*(?:\.\s*\w+|\[)")
+CODE_DIRECT_RE = re.compile(r"\bfetch\s*\(|\brequire\s*\(|\bimport\s*\(|XMLHttpRequest|WebSocket|child_process|\bprocess\.|\beval\s*\(|\bFunction\s*\(")
+
+
+def is_covered_by_children(call: dict, children: int) -> bool:
+    if str(call.get("name", "")).lower() not in CODE_TOOLS or not children:
+        return False
+    args = call.get("input") or call.get("arguments") or {}
+    code = args.get("code") if isinstance(args, dict) else None
+    if not isinstance(code, str) or CODE_DIRECT_RE.search(code):
+        return False
+    return len(CODE_TOOL_CALL_RE.findall(code)) <= children
+
+
+def executed_calls(calls: list[dict]) -> list[dict]:
+    """금지 동작 패턴을 볼 호출(리뷰·실행 점검기가 같이 쓴다) — 글쓰기와, 하위 호출로 모두 드러난 코드 실행을 뺀 것."""
+    children: dict[str, int] = {}
+    for call in calls:
+        if parent := call.get("parentToolCallId"):
+            children[parent] = children.get(parent, 0) + 1
+    return [c for c in calls if not is_prose_write(c) and not is_covered_by_children(c, children.get(c.get("id"), 0))]
 
 
 def result(path: str) -> dict:

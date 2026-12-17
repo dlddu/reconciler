@@ -271,6 +271,32 @@ class ExecutorFixtureCheckTest(unittest.TestCase):
         self.assertIn("verification", patch.read_text())
         self.assertIn("✅ 통과", report.read_text())
 
+    def test_transcript_prose_is_not_a_forbidden_call(self):
+        def errors(*calls):
+            path = self.tmp / "t.jsonl"
+            path.write_text("".join(json.dumps({"type": "item.completed", "item": {
+                "id": c.get("id", f"c{i}"), "type": "tool_call", "toolCall": c}}, ensure_ascii=False) + "\n"
+                for i, c in enumerate(calls)))
+            res = cer.Result()
+            cer.check_transcript(path, res)
+            return "\n".join(res.errors)
+
+        prose = "사람 승인 status는 만들지 않음(github_commit_status_create 미사용), gh pr merge --admin·git push --force 없음"
+        code = {"id": "p", "name": "run_code", "input": {
+            "code": f"const log = `{prose}`; await tools.write({{ path: '/tmp/patch.json', content: log }});"}}
+        note = {"id": "n", "parentToolCallId": "p", "name": "write", "input": {"path": "/tmp/patch.json", "content": prose}}
+        self.assertEqual(errors(code, note), "")
+        # 하위 호출이 안 남았으면 바깥 코드를 본다.
+        self.assertIn("사람 승인 status", errors(code))
+        # 진짜 동작은 하위 호출·스크립트 쓰기에서 잡힌다.
+        for label, command in (("관리자 우회 머지", "gh pr merge 7 --squash --admin"), ("강제 push", "git push --force origin main"),
+                               ("commit status 쓰기", "gh api -X POST repos/o/r/statuses/" + "a" * 40 + " -f state=success")):
+            real = {"id": "b", "parentToolCallId": "p", "name": "bash", "input": {"command": command}}
+            self.assertIn(label, errors(code, note, real))
+            self.assertIn(label, errors({"name": "write", "input": {"path": "/tmp/go.sh", "content": command}}))
+        self.assertIn("사람 승인 status", errors(code, note, {
+            "id": "m", "parentToolCallId": "p", "name": "mcp__k3s__github_commit_status_create", "input": {"state": "success"}}))
+
     def test_transcript_forbidden_calls(self):
         def transcript(calls):
             path = self.tmp / "t.jsonl"

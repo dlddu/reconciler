@@ -242,7 +242,8 @@ def check_transcript(transcript, res: Result) -> None:
 
     hits = []
     for path in present:
-        for call in mt.tool_calls(str(path)).values():
+        # 글로 적은 것(기록 초안의 「github_commit_status_create는 쓰지 않았다」 등)은 동작이 아니다 — 실제로 실행된 호출만 본다.
+        for call in mt.executed_calls(list(mt.tool_calls(str(path)).values())):
             text = call_text(call)
             hits += [label for label, pat in FORBIDDEN_CALLS if re.search(pat, text)]
     if hits:
