@@ -13972,7 +13972,7 @@
       "gap": "`session_create`의 새 `plugins` 인자(AC6)는 PRD가 요구한 런타임 동작 그대로 구현됐고, 미구현 AC·tracker 불일치·문서 없는 구현은 없다. 남은 격차는 **판정 기준 2(구현 ↔ 문서 불일치 — 인자 스키마)** 하나다: `tools/list`가 광고한 `plugins` 스키마의 `maxItems:16`·`uniqueItems:true`·`items.pattern`은 PRD AC6이 「이 서버가 갖지 않고 제어면이 판정한다」고 못박은 개수·중복·형식 제약인데 서버는 셋 다 집행하지 않고, 같은 도구 description은 그 거부를 「제어면이 한다」고 적어 자기 스키마와 어긋난다. 이번 `internal/` 변경이 만든 것이며 도구 표면과 `main.go`는 불변이다.",
       "summarizedAt": "2026-11-07T21:21:56Z"
     },
-    "updatedAt": "2026-12-16T18:20:00Z",
+    "updatedAt": "2026-12-17T01:05:50Z",
     "assessment": {
       "reason": "작업 필요(action_required) — definition 기준 2(구현 ↔ 문서 불일치 · 인자 스키마) gap이 하나 남아 있고, 이를 맡은 열린 형제 task가 없다.\n\n근거: `internal/mcp/toolslist.go`의 `session_create.inputSchema.properties.plugins`가 `minItems:1`·`maxItems:16`·`uniqueItems:true`·`items.pattern:^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`를 광고한다. `docs/prd-session-create.md` AC6은 이름의 형식·개수·중복과 타입별 허용을 이 서버가 갖지 않고 제어면이 판정한다고 못박았으나 서버는 셋 다 집행하지 않는다 — `internal/sessionplatform/sessionplatform.go` `Client.CreateSession`에 plugins 검증이 없고 서버에 JSON Schema 검증기가 없다(go.mod에 jsonschema 라이브러리 0). 같은 도구 description은 빈·중복·망가진 목록을 제어면이 거절한다고 적어 자기 스키마와 어긋난다. 이 레포의 관례상 광고 제약은 집행된다(`internal/mcp/provenance.go:237`이 `reason`의 `maxLength`을 집행값 2000과 대조, `internal/drop/drop.go` `MaxLabelRunes` 40, `resource_exec`의 command must be a non-empty array, `resource_proxy`의 method must be one of GET/POST) — plugins만 예외다.\n\n적용 기준: ② 구현↔문서 불일치(definition이 인자 스키마를 못박은 것으로 명시). 같은 PRD의 선행 결정(workloadType 스키마에 열거를 두지 않는 이유가 고정된 열거가 제어면과 어긋나서) 과 같은 실패 모드다. ① 미구현 AC 0(AC 119 전량 구현·테스트 커버 119/미커버 0 실측), ③ 문서 없는 구현 0(도구 29종 무변·plugins는 AC6에 있음), ④ tracker 불일치 0(체커 124/3/0/121/111/10과 일치).\n\n반대 방향 근거: AC6의 런타임 동작 자체는 규칙에 어긋나지 않는다 — 순서 보존 전달·null 생략·빈 배열/비배열/비문자열 원소의 전송 전 -32602·제어면 400의 invalid argument 화·반환 세션의 plugins 포함이 모두 PRD와 일치하고, go build·go test 17패키지와 두 체커 모두 RC=0이며 운영 이미지도 HEAD 65bfc0d와 같아 롤아웃 대기가 아니다(유예 대상 아님). 통합 e2e 공백 10건은 AC↔e2e 1:1 축의 자매 모델 소관이고, 같은 모델 파일의 열린 형제 task는 0건이다.",
       "assessedAt": "2026-11-07T21:24:00Z"
@@ -14028,6 +14028,55 @@
           "status": "approved",
           "reviewedAt": "2026-12-16T18:20:00Z",
           "reason": "승인 — PR #340 은 state open · head a9e7fe10e22a1fdbc8099ec3bfa8658df2ed10b8 · base 36836a90b89b424d923b1f97ab8a6dbd6b5d5146 · changed_files 2(+33/−5) · mergeable_state clean 이고 head 의 check-runs 8건은 success(main 전용 잡 1건만 skipped)이며 `review/manual-approval` = success(판정기가 붙인 것 — 변경 경로 2개에 judge.py 「수동 승인 케이스 미접촉 (2 경로)」 RC 0)라 사람 승인 status 는 이미 충족된다. 현재 main(6dd270b) 위 PR #340 을 로컬 병합(충돌 0)한 합친 트리를 실측해 `session_create` 의 plugins 스키마는 type array·minItems 1·items.type string 만 광고하고 maxItems·uniqueItems·items.pattern 이 없으며, 도구 description 은 빈 배열·비문자열 원소를 서버가 전송 전 -32602 로 거절하고 중복·형식·타입별 허용은 제어면 소관이라 말해 AC6 과의 어긋남(definition 기준 2)이 닫혔고 신규 회귀 테스트도 PASS 한다. 위험도 low — 변경은 광고 스키마·description·회귀 테스트 1건뿐(go.mod 무변경·자격증명·배포 변경 없음)이고 되돌림은 PR 닫기 또는 revert 커밋이며 되돌릴 수 없는 작업이 없다.\n허용한 차이: 기대 `git diff --stat origin/main..origin/reconcile/rct_20261107-0002-session-create-plugins-schema` = `2 files changed, 33 insertions(+), 5 deletions(-)` / 실측 이 명령은 base…head 가 아니라 main↔브랜치 트리 차이라 main 6커밋 이동분(53파일)까지 함께 나옴 — 원인은 main 이동이며 PR 자체 diff(base 36836a90…head a9e7fe10)는 2파일·+33/−5 그대로이고 현재 main 위 병합도 2파일·+33/−5·충돌 0. 실행 통과 기준: base…head 비교가 `2 files changed, 33 insertions(+), 5 deletions(-)`이고 머지 커밋의 파일 목록이 `internal/mcp/toolslist.go`·`internal/server/mcp_test.go` 2개뿐.\n허용한 차이: 기대 check_comment_policy 의 `internal/mcp/mcp.go` 원장 행 118줄·지문 `559ac53ca223` / 실측 128줄·지문 `d00cd4a79a25`(`internal/server/server.go` 행 45줄·지문 `e6bbba40f1a5` 는 그대로) — 원인은 main 의 `internal/mcp/mcp.go` 변경(+217/−5)이며 이 PR 이 아니다(병합 전후 원장 행 동일 = 새 테스트가 주석 0줄). 실행 통과 기준: check_comment_policy RC=0·미분류 0이고 mcp.go 행이 현재 main 값 128줄·`d00cd4a79a25`.\n허용한 차이: 기대 판정 대상 주석 3120줄/174파일·원장 109행·필요성 88행 2444줄(78.3%) / 실측 3276줄/186파일·원장 115행·필요성 88행 2444줄(74.6%) — 원인은 main 커밋의 주석 추가. 실행 통과 기준: check_comment_policy RC=0.\n허용한 차이: 기대 check_doc_inventory `154/154 · 끊긴 링크 0` / 실측 `162/162 · 끊긴 링크 0`(PRD 25→29·테스트 25→29) — 원인은 main 의 새 PRD·테스트 문서. 실행 통과 기준: check_doc_inventory RC=0·「허브 집계가 실측과 같다」.\n허용한 차이: 기대 check_ac_mapping `149·3·7·139·119·0·20` / 실측 `174·3·10·161·130·0·31` — 원인은 main 의 신규 e2e 시나리오. 실행 통과 기준: check_ac_mapping RC=0·「규칙 1~9 위반 없음」.\n허용한 차이: 기대 `git show main:internal/mcp/toolslist.go` 의 `maxItems`·`uniqueItems`·`pattern` 각 0 / 실측 0·0·2 — 남은 2건은 main 커밋 6dd270b 가 `session_read`·`session_write` 스키마에 넣은 pattern 이고 `plugins` 스키마와 무관. 실행 통과 기준: `session_create` 의 `plugins` 블록에 `maxItems`·`uniqueItems`·`items.pattern` 0건(신규 테스트가 이 기준을 강제).\n허용한 차이: 기대 「열린 PR 5건(#317·#318·#336·#338·#339) 중 `internal/mcp/toolslist.go`·`internal/server/mcp_test.go` 를 건드리는 것은 없다」 / 실측 현재 열린 PR 24건 중 #318·#343·#345·#349·#361 이 같은 두 파일을 건드림 — 원인은 계획 이후 새 PR 개설(전부 미머지)이며 #361·#343·#318 은 main 단독과도 이미 충돌(main 이동 원인)이고 #349·#345 는 #340 위에서 충돌 0. 실행 통과 기준: #340 을 현재 main 위에서 squash 병합할 때 충돌 0·변경 파일 2개.\n허용한 차이: 기대 `go test ./...` = 17 패키지 ok / 실측 ok 16 패키지 + `[no test files]` 2개·FAIL 0 — 계획 시점 base(36836a90)에서도 동일 16 ok·FAIL 0 이라 main 이동도 이 PR 도 원인 아님. 실행 통과 기준: `go test ./...` FAIL 0 이고 `TestToolsListAdvertisesSessionCreatePluginsSchema` 가 PASS.\n(가) 실제 맡은 task: rct_20261113-0001 → rct_20261110-0001(planned·열림, tracker 집계 대조표 「닫음」, PR #348 open) — tracker 집계 불일치 행. `session_list` 종료 항목 `finishedAt` 행은 rct_20261111-0001(planned·열림, 대조표 「닫음」, PR #349 open), AC ↔ e2e 1:1 공백 행은 다른 모델 id `tbm_homelab-k3s-mcp-scenario-e2e`(data/to-be-models.json 에 실재) 가 맡음."
+        },
+        "execution": {
+          "status": "succeeded",
+          "startedAt": "2026-12-17T00:55:30Z",
+          "finishedAt": "2026-12-17T01:05:50Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-12-17T00:55:30Z",
+              "finishedAt": "2026-12-17T00:56:40Z",
+              "log": "gh api repos/dlddu/homelab-k3s-mcp/pulls/340 -> state open · head a9e7fe10e22a1fdbc8099ec3bfa8658df2ed10b8 · base 36836a90b89b424d923b1f97ab8a6dbd6b5d5146 · changed_files 2 · mergeable_state clean. head check-runs 8건: ci passed success, review/manual-approval status success(판정기 부착), 그 외 success 6건 · main 전용 1건 skipped. git diff --stat 36836a9..a9e7fe1 = 2 files changed, 33 insertions(+), 5 deletions(-)."
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-12-17T00:56:40Z",
+              "finishedAt": "2026-12-17T00:57:40Z",
+              "log": "gh pr merge 340 --squash --delete-branch -> merged=true · 머지 커밋 c788483c2bea446d6905ad1c4e59ff76158ba990 (2026-12-17T00:57:35Z). git show --stat c788483 = internal/mcp/toolslist.go(+2/-5) · internal/server/mcp_test.go(+31/-0) · 2 files changed, 33 insertions(+), 5 deletions(-) — 파일 2개뿐."
+            },
+            {
+              "stepSeq": 3,
+              "status": "succeeded",
+              "startedAt": "2026-12-17T00:57:40Z",
+              "finishedAt": "2026-12-17T00:59:30Z",
+              "log": "머지된 main(c788483) 체크아웃에서 8종 전부 실행. check_comment_policy RC=0(미분류 0 · mcp.go 128줄 d00cd4a79a25 · server.go 45줄 e6bbba40f1a5) · check_doc_inventory RC=0(162/162 · 끊긴 링크 0) · check_ac_mapping RC=0(174·3·10·161·130·0·31) · check_mock_policy RC=0 · gofmt 0줄 · vet·build 무출력 · go test FAIL 0(16 pkg ok + no-test-files 2) · TestToolsListAdvertisesSessionCreatePluginsSchema PASS. plugins 광고 = type array·minItems 1·items.type string 만(maxItems 0 · uniqueItems 0 · pattern 2는 session_read/session_write)."
+            },
+            {
+              "stepSeq": 4,
+              "status": "succeeded",
+              "startedAt": "2026-12-17T00:59:30Z",
+              "finishedAt": "2026-12-17T01:05:40Z",
+              "log": "pin 워크플로 job 'pin deployment image (main only)' success(01:00:01Z) -> deploy 브랜치 7282bcb -> Flux artifact deploy@sha1:7282bcb. Deployment homelab-k3s-mcp(ns homelab-k3s-mcp) image=ghcr.io/dlddu/homelab-k3s-mcp:c788483c2bea446d6905ad1c4e59ff76158ba990 · generation 1250 · readyReplicas 1 · updatedReplicas 1 · availableReplicas 1 · Available=True."
+            },
+            {
+              "stepSeq": 5,
+              "status": "succeeded",
+              "startedAt": "2026-12-17T01:05:40Z",
+              "finishedAt": "2026-12-17T01:06:30Z",
+              "log": "배포 서버 tools/list 시도 — OIDC 프록시(http://127.0.0.1:8765/mcp) 경로 initialize·tools/list 호출. 응답은 호출자 스코프로 필터된 5종(ping·api_resources·resource_list·resource_get·github_app_installation_token)이라 session_create 가 노출되지 않아 실측 미실시(사유). 업스트림 직접 호출은 토큰 없음으로 401. 근거는 steps[3] main 실측과 steps[4] 이미지 pin 교체."
+            },
+            {
+              "stepSeq": 6,
+              "status": "succeeded",
+              "startedAt": "2026-12-17T01:06:30Z",
+              "finishedAt": "2026-12-17T01:05:50Z",
+              "log": "마지막 attempt에 execution·verification 기록 후 status=succeeded 로 전이(verify 커밋). data/to-be-models.json 은 건드리지 않음 — as-is 지문 이동은 다음 detector가 새 task로 연다."
+            }
+          ]
         }
       }
     ]
