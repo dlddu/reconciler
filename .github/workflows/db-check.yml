@@ -1,0 +1,43 @@
+# 부르는 워크플로의 신원으로 DB에 닿는지 확인한다. 각 워크플로를 db_check=true로 수동 실행하면 본 작업 대신 이것만 돈다.
+#
+# OIDC의 workflow_ref는 부른 쪽 파일이므로 테넌트 신원도 부른 쪽 것이다. 배정이 없으면 거부되면서 homelab-k3s-mcp 관리
+# 화면의 「배정 대기」에 그 신원이 오른다 — 배정한 뒤 다시 돌리면 통과한다(db/README.md 「접근 권한」).
+name: "DB Check"
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check database access
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # homelab-k3s-mcp OIDC
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+
+      - name: Connect database
+        id: mcp
+        uses: ./harness/.github/actions/homelab-mcp
+        with:
+          harness-dir: harness
+          url: ${{ vars.HOMELAB_K3S_MCP_URL || 'https://homelab-k3s-mcp.llkm.nl/mcp' }}
+          audience: ${{ vars.HOMELAB_K3S_MCP_AUDIENCE || 'homelab-k3s-mcp' }}
+          log-dir: ${{ runner.temp }}/mcp
+          required-tools: db_query db_exec
+          recommended-tools: ""
+          read-token-env: ""
+
+      - name: Query
+        env:
+          RECONCILER_DB: mcp+${{ steps.mcp.outputs.local-url }}#reconciler
+        run: python3 harness/.github/scripts/reconciler_db.py check

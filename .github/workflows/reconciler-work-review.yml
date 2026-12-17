@@ -29,6 +29,10 @@ on:
   # 아래 circuit-breaker job이 주기 실행의 연속 실패를 세어 이 워크플로를 스스로 끈다.
   workflow_dispatch:
     inputs:
+      db_check:
+        description: "본 작업 대신 DB 연결만 확인(db/README.md)"
+        type: boolean
+        default: false
       source:
         description: "실행 출처. k3s CronWorkflow는 'k3s-cron'을 넘긴다(circuit-breaker가 이 실행만 센다). 사람이 돌릴 땐 비워 둔다"
         required: false
@@ -69,6 +73,7 @@ env:
 jobs:
   review:
     name: Claim and judge
+    if: ${{ !inputs.db_check }}
     runs-on: ubuntu-latest
     environment: llm-minimax # 모델 키는 이 environment에만 있다(README 「모델 키 격리」)
     timeout-minutes: 90
@@ -439,3 +444,11 @@ jobs:
           )
           python3 .github/scripts/mcp_call.py --url "http://127.0.0.1:$MCP_PROXY_PORT/mcp" \
             call pocket_aide_notification_send --args "$args" || echo "::warning::PocketAide 알림 실패(비활성화는 완료)"
+
+  # db_check=true 수동 실행: 이 워크플로의 신원으로 DB에 닿는지만 본다.
+  db-check:
+    if: inputs.db_check
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/db-check.yml

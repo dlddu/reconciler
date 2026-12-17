@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -204,7 +205,7 @@ class GatewayTest(DbCase):
         def mangle(ts):
             for t in ts:
                 t["trigger"]["reason"] = t["trigger"]["reason"].replace("§", "`")
-        self.refused(self.worker("w1"), "tbm_a", mangle, "task 2건을 바꿈")
+        self.refused(self.worker("w1"), "tbm_a", mangle, "커밋 하나가 task 2건을 바꿈")
 
     def test_schema_violation_is_refused(self):
         self.refused(self.worker("w1"), "tbm_a", lambda ts: ts[0].pop("trigger"), "스키마 위반")
@@ -247,6 +248,89 @@ class GatewayTest(DbCase):
         one, two = self.worker("w1"), self.worker("w2")
         self.assertEqual(self.edit(one, "tbm_b", lambda ts: ts[0].update(status="cancelled")).returncode, 0)
         self.assertEqual(self.edit(two, "tbm_a", lambda ts: ts[0].update(status="planning")).returncode, 0)
+
+
+class HumanSessionTest(DbCase):
+    """open → 커밋 → submit. GitHub은 로컬 bare 레포, data-inbox.yml은 같은 명령을 부르는 함수로 대신한다."""
+
+    def setUp(self):
+        super().setUp()
+        self.remote = self.tmp / "github.git"
+        git(self.tmp, "clone", "-q", "--bare", str(self.code), str(self.remote))
+        self.url = f"file://{self.remote}"
+
+    def publish_snapshot(self):
+        snap = self.tmp / f"snap{self.changes()}"
+        with contextlib.redirect_stdout(io.StringIO()):
+            rdb.main(["export", "--db", self.spec, "--out", str(snap)])
+        git(snap, "init", "-q", "-b", "x")
+        git(snap, "add", "-A")
+        git(snap, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "snapshot")
+        git(snap, "push", "-q", "--force", self.url, "HEAD:refs/heads/data-snapshot")
+
+    def open(self, name):
+        work = self.tmp / name
+        return rdb.open_session(self.url, work), work
+
+    def commit(self, work, mid, change, message="approve(x): test"):
+        path = work / rdb.TASKS_DIR / f"{mid}.json"
+        tasks = json.loads(path.read_text())
+        change(tasks)
+        path.write_text(rdb.pretty(tasks))
+        git(work, "commit", "-qam", message)
+
+    def test_before_cutover_it_is_a_plain_checkout(self):
+        mode, work = self.open("w")
+        self.assertEqual(mode, "git")
+        self.assertFalse((work / rdb.CURSOR_FILE).exists())
+
+    def test_commits_reach_db_one_history_row_each(self):
+        self.publish_snapshot()
+        mode, work = self.open("w")
+        self.assertEqual(mode, "db")
+        self.commit(work, "tbm_a", lambda ts: ts[0].update(status="cancelled"))
+        self.commit(work, "tbm_b", lambda ts: ts[0].update(status="cancelled"))
+        self.assertEqual(rdb.apply_inbox(self.db, work, "사람", ""), 2)
+        self.assertEqual(self.row("tbm_b", "rct_20261101-0001")[:2], [2, "cancelled"])
+
+    def test_record_changed_since_snapshot_is_refused(self):
+        self.publish_snapshot()
+        _, work = self.open("w")
+        self.commit(work, "tbm_a", lambda ts: ts[0].update(status="cancelled"))
+        self.edit(self.worker("robot"), "tbm_a", lambda ts: ts[0].update(status="planning"))
+        with self.assertRaises(rdb.Stale):
+            rdb.apply_inbox(self.db, work, "사람", "")
+        self.assertEqual(self.row("tbm_a", "rct_20261101-0002")[1], "planning")
+
+    def submit(self, work, answer):
+        """push된 브랜치를 본 워크플로가 answer(브랜치)로 답한다."""
+        timer = threading.Timer(0.3, lambda: answer(git(self.remote, "for-each-ref", "--format=%(refname)",
+                                                        "refs/heads/data-inbox").stdout.strip()))
+        timer.start()
+        self.addCleanup(timer.join)
+        return rdb.submit(work, timeout=20, interval=0.5)
+
+    def test_submit_waits_for_the_answer(self):
+        self.publish_snapshot()
+        _, work = self.open("w")
+        with self.assertRaisesRegex(rdb.DbError, "올릴 커밋이 없음"):
+            rdb.submit(work, timeout=1)
+        self.commit(work, "tbm_a", lambda ts: ts[0].update(status="cancelled"))
+        self.submit(work, lambda ref: git(self.remote, "update-ref", "-d", ref))
+
+        def refuse(ref):
+            tree = git(self.remote, "rev-parse", f"{ref}^{{tree}}").stdout.strip()
+            sha = git(self.remote, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", tree, "-p", ref,
+                      "-m", "refused: 사유").stdout.strip()
+            git(self.remote, "update-ref", ref, sha)
+        with self.assertRaisesRegex(rdb.DbError, "refused: 사유"):
+            self.submit(work, refuse)
+
+
+class SetupTest(DbCase):
+    def test_init_is_idempotent_and_check_reports(self):
+        self.assertEqual(rdb.init(self.db), "이미 있음")
+        self.assertIn("이력 5건", rdb.check(self.db))
 
 
 if __name__ == "__main__":

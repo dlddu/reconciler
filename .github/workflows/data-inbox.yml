@@ -1,0 +1,83 @@
+# 사람 세션의 기록을 DB에 옮긴다 — db/README.md 「사람 세션」.
+#
+# 사람 세션은 DB에 직접 닿지 못하므로 `reconciler_db.py submit`이 커밋을 data-inbox/<sha> 브랜치로 올린다. 이 워크플로가
+# 그 커밋들을 운영 실행과 같은 검사(레코드 단위 compare-and-set·스키마·커밋당 task 1건)로 DB에 한 번에 옮긴다.
+# 답은 브랜치로 한다: 반영되면 브랜치를 지우고, 거절하면 사유를 제목에 적은 커밋을 얹는다.
+name: "Data Inbox"
+
+on:
+  push:
+    branches: ["data-inbox/**"]
+  workflow_dispatch:
+    inputs:
+      db_check:
+        description: "DB 연결만 확인"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    name: Apply commits to the database
+    if: github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # data-inbox 브랜치 삭제·거절 커밋
+      id-token: write # homelab-k3s-mcp OIDC
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          path: harness
+          fetch-depth: 50
+
+      - name: Connect database
+        id: mcp
+        uses: ./harness/.github/actions/homelab-mcp
+        with:
+          harness-dir: harness
+          url: ${{ vars.HOMELAB_K3S_MCP_URL || 'https://homelab-k3s-mcp.llkm.nl/mcp' }}
+          audience: ${{ vars.HOMELAB_K3S_MCP_AUDIENCE || 'homelab-k3s-mcp' }}
+          log-dir: ${{ runner.temp }}/mcp
+          required-tools: db_query db_exec
+          recommended-tools: ""
+          read-token-env: ""
+
+      - name: Apply
+        env:
+          RECONCILER_DB: mcp+${{ steps.mcp.outputs.local-url }}#reconciler
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pip install --quiet --disable-pip-version-check jsonschema
+          python3 harness/.github/scripts/reconciler_db.py apply-inbox --repo harness \
+            --actor "사람 세션 ($ACTOR)" --run-url "$RUN_URL" | tee "$RUNNER_TEMP/apply.log"
+        shell: bash # pipefail
+
+      - name: Answer
+        if: always()
+        env:
+          BRANCH: ${{ github.ref_name }}
+          OUTCOME: ${{ steps.mcp.outcome }}
+          APPLIED: ${{ job.status }}
+        run: |
+          cd harness
+          if [ "$APPLIED" = success ]; then
+            git push --quiet origin --delete "$BRANCH"
+            exit 0
+          fi
+          why="DB에 연결하지 못함 — 실행 기록을 확인"
+          [ "$OUTCOME" = success ] && why="$(sed -n 's/^::error:://p' "$RUNNER_TEMP/apply.log" | tail -n 1 | cut -c1-400)"
+          git -c user.name="reconciler-bot" -c user.email="reconciler@dlddu.dev" \
+            commit --quiet --allow-empty -m "refused: ${why:-실행 기록을 확인}"
+          git push --quiet origin "HEAD:refs/heads/$BRANCH"
+
+  db-check:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/db-check.yml

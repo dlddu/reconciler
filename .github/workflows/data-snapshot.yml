@@ -18,7 +18,13 @@ on:
       - "Reconciler · Work Planner (Claude Code)"
       - "Reconciler · Work Review (Claude Code)"
       - "Reconciler · Work Executor (Claude Code)"
+      - "Data Inbox"
   workflow_dispatch:
+    inputs:
+      db_check:
+        description: "본 작업 대신 DB 연결만 확인(db/README.md)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,7 +41,7 @@ env:
 jobs:
   export:
     name: Export DB to data-snapshot
-    if: vars.RECONCILER_STORE == 'db'
+    if: vars.RECONCILER_STORE == 'db' && !inputs.db_check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -83,3 +89,11 @@ jobs:
           git -C harness add --force data
           git -C harness commit --quiet -m "db: snapshot seq $(cursor "$out")"
           git -C harness push --quiet --force origin HEAD:refs/heads/data-snapshot
+
+  # db_check=true 수동 실행: 이 워크플로의 신원으로 DB에 닿는지만 본다.
+  db-check:
+    if: inputs.db_check
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/db-check.yml

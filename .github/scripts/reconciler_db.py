@@ -10,6 +10,10 @@ DB가 원본이다. 실행마다 DB 내용을 러너 로컬 bare 레포로 펼�
   export       DB를 data/ 모양으로 내보낸다(--base 스냅샷이 있으면 그 뒤 변경만 받는다)
   materialize  코드 체크아웃 + DB 데이터로 로컬 bare 원격과 작업 복제본을 만든다
   receive      pre-receive 훅 본체
+  check        이 신원으로 DB에 닿는지 본다
+  open         사람 세션: main + data-snapshot으로 작업 복제본을 만든다(DB 접속 없음)
+  submit       사람 세션: 커밋을 data-inbox/ 브랜치로 올리고 DB 반영 결과를 기다린다(DB 접속 없음)
+  apply-inbox  data-inbox.yml: 올라온 커밋을 DB에 옮긴다
 종료 코드: 0 = 성공, 1 = 실패·불일치·거절, 2 = 사용법
 """
 
@@ -24,6 +28,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -33,6 +38,8 @@ MODELS_FILE = "data/to-be-models.json"
 TASKS_DIR = "data/reconciliation-tasks"
 CURSOR_FILE = "data/.snapshot.json"
 BRANCH = "main"
+SNAPSHOT_BRANCH = "data-snapshot"
+INBOX = "data-inbox/"
 BATCH_BYTES = 900_000
 COLUMNS = ("write_id", "kind", "model_id", "record_id", "base_rev", "doc", "delta", "message", "actor", "run_url")
 
@@ -451,11 +458,13 @@ def rows_for_push(bare: Path, old: str, new: str, state: dict) -> list[dict]:
         before = split_files({f: blob(bare, parents[0], f) for f in changed})
         after = split_files({f: blob(bare, sha, f) for f in changed})
         subject = out(bare, "log", "-1", "--format=%s", sha)
+        touched = set()
         for key in {**before, **after}:
             a, b = before.get(key), after.get(key)
             if a is not None and b is not None and same(a, b):
                 continue
             kind, mid, rid = key
+            touched.add(key)
             if b is not None:
                 err = next(iter(checks[kind].iter_errors(b)), None)
                 if err:
@@ -470,12 +479,12 @@ def rows_for_push(bare: Path, old: str, new: str, state: dict) -> list[dict]:
                 revs.pop(name, None)
             else:
                 revs[name] = base_rev + 1
-    tasks = sorted({f"{r['model_id']}/{r['record_id']}" for r in rows if r["kind"] == "task"})
-    if state["max_tasks"] and len(tasks) > state["max_tasks"]:
-        raise DbError(f"한 번의 push가 task {len(tasks)}건을 바꿈(한도 {state['max_tasks']}) — {', '.join(tasks[:8])}")
-    models = {r["model_id"] for r in rows}
-    if state["max_tasks"] and len(models) > 1:
-        raise DbError(f"한 번의 push가 모델 {len(models)}개를 바꿈 — {', '.join(sorted(models)[:8])}")
+        tasks = sorted(f"{mid}/{rid}" for kind, mid, rid in touched if kind == "task")
+        if state["max_tasks"] and len(tasks) > state["max_tasks"]:
+            raise DbError(f"{sha[:9]}: 커밋 하나가 task {len(tasks)}건을 바꿈(한도 {state['max_tasks']}) — {', '.join(tasks[:8])}")
+        models = sorted({mid for _, mid, _ in touched})
+        if state["max_tasks"] and len(models) > 1:
+            raise DbError(f"{sha[:9]}: 커밋 하나가 모델 {len(models)}개를 바꿈 — {', '.join(models[:8])}")
     state["next_revs"] = revs
     return rows
 
@@ -534,6 +543,99 @@ def receive(bare: Path, lines: list[str]) -> int:
     return 0
 
 
+# ── 사람 세션 ────────────────────────────────────────────────────────────────
+# 사람 세션의 셸은 DB에 닿지 못한다. 커밋을 브랜치로 올리면 data-inbox.yml이 받아 DB에 옮긴다.
+
+
+def has_remote_branch(repo: Path, branch: str) -> bool:
+    return bool(out(repo, "ls-remote", "--heads", "origin", f"refs/heads/{branch}"))
+
+
+def open_session(url: str, work: Path) -> str:
+    """'db' | 'git'. 스냅샷 브랜치가 없으면 전환 전이므로 main 체크아웃 그대로 둔다."""
+    proc = subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", BRANCH, url, str(work)],
+                          capture_output=True, text=True)
+    if proc.returncode:
+        raise DbError(f"클론 실패: {proc.stderr.strip()[-300:]}")
+    if not has_remote_branch(work, SNAPSHOT_BRANCH):
+        return "git"
+    git(work, "fetch", "--quiet", "--depth", "1", "origin", f"{SNAPSHOT_BRANCH}:refs/remotes/origin/{SNAPSHOT_BRANCH}")
+    git(work, "rm", "-r", "--quiet", "--ignore-unmatch", "data")
+    git(work, "checkout", f"origin/{SNAPSHOT_BRANCH}", "--", "data")
+    cursor = json.loads((work / CURSOR_FILE).read_text(encoding="utf-8"))["cursor"]
+    for key, value in (("user.name", "reconciler-bot"), ("user.email", "reconciler@dlddu.dev")):
+        git(work, "config", key, value)
+    git(work, "commit", "--quiet", "--allow-empty", "-m", f"db: base seq {cursor}")
+    return "db"
+
+
+def session_base(repo: Path, tip: str = "HEAD") -> str:
+    base = out(repo, "log", "-1", "--format=%H", tip, "--", CURSOR_FILE)
+    if not base:
+        raise DbError(f"{CURSOR_FILE}를 담은 기준 커밋이 없음 — open으로 만든 복제본이 아님")
+    return base
+
+
+def submit(repo: Path, timeout: int, interval: float = 5.0) -> str:
+    """DB에 반영되면 data-inbox.yml이 브랜치를 지운다. 거절되면 사유를 제목에 적은 커밋을 얹는다."""
+    if out(repo, "status", "--porcelain"):
+        raise DbError("커밋하지 않은 변경이 있음")
+    base, tip = session_base(repo), out(repo, "rev-parse", "HEAD")
+    if base == tip:
+        raise DbError("올릴 커밋이 없음")
+    branch = f"{INBOX}{tip[:12]}"
+    git(repo, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(interval)
+        line = out(repo, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        if not line:
+            return branch
+        if line.split()[0] != tip:
+            git(repo, "fetch", "--quiet", "--depth", "1", "origin", branch)
+            raise DbError(out(repo, "log", "-1", "--format=%s", "FETCH_HEAD"))
+    raise DbError(f"{timeout}초 안에 결과가 나오지 않음 — 반영 여부를 모른다. Actions의 「Data Inbox」에서 {branch}를 확인한다")
+
+
+def apply_inbox(db, repo: Path, actor: str, run_url: str) -> int:
+    base = session_base(repo)
+    revs = json.loads(git(repo, "show", f"{base}:{CURSOR_FILE}").stdout)["revs"]
+    rows = rows_for_push(repo, base, "HEAD", {"revs": revs, "max_tasks": 1, "actor": actor, "run_url": run_url})
+    if not rows:
+        raise DbError("바뀐 레코드가 없음")
+    try:
+        write_rows(db, rows)
+    except Stale as exc:
+        raise Stale("스냅샷을 받은 뒤 같은 레코드가 바뀌었다. open부터 다시 한다") from exc
+    return len(rows)
+
+
+def check(db) -> str:
+    try:
+        version = db.query("SELECT value FROM meta WHERE key = 'schema_version'")[0]
+    except DbError as exc:
+        if "database_not_found_exception" in str(exc):
+            return "접속됨 — DB는 아직 없음(이관 전)"
+        raise
+    return f"접속됨 — 스키마 {version[0][0]}, 이력 {db.query('SELECT count(*) FROM change')[0][0][0]}건"
+
+
+def init(db) -> str:
+    if not check_missing(db):
+        return "이미 있음"
+    db.execute("BEGIN;\n" + (ROOT / "db" / "schema.sql").read_text(encoding="utf-8") + "\nCOMMIT;")
+    return "만듦"
+
+
+def check_missing(db) -> bool:
+    try:
+        return not db.query("SELECT 1 FROM sqlite_master WHERE name = 'record_write'")[0]
+    except DbError as exc:
+        if "database_not_found_exception" in str(exc):
+            return True
+        raise
+
+
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
 
@@ -565,9 +667,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base", type=Path)
     p.add_argument("--actor", required=True)
     p.add_argument("--run-url", default="")
-    p.add_argument("--max-tasks", type=int, default=1, help="push 하나가 바꿀 수 있는 task 수(0 = 제한 없음)")
+    p.add_argument("--max-tasks", type=int, default=1, help="커밋 하나가 바꿀 수 있는 task 수(0 = 제한 없음)")
     p = add("receive", db=False)
     p.add_argument("--bare", type=Path, required=True)
+    add("check")
+    p = add("open", db=False)
+    p.add_argument("--url", default="https://github.com/dlddu/reconciler.git")
+    p.add_argument("--work", type=Path, required=True)
+    p = add("submit", db=False)
+    p.add_argument("--work", type=Path, required=True)
+    p.add_argument("--timeout", type=int, default=420, help="결과를 기다릴 초")
+    p = add("apply-inbox")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--actor", required=True)
+    p.add_argument("--run-url", default="")
     args = ap.parse_args(argv)
 
     try:
@@ -577,9 +690,20 @@ def main(argv: list[str] | None = None) -> int:
             print(compact(materialize(args.db, args.code, args.bare, args.work, args.base, args.actor,
                                       args.run_url, args.max_tasks)))
             return 0
+        if args.cmd == "open":
+            mode = open_session(args.url, args.work)
+            print(f"{mode}: " + ("커밋한 뒤 submit으로 올린다" if mode == "db" else "전환 전 — 커밋을 main에 바로 push한다"))
+            return 0
+        if args.cmd == "submit":
+            print(f"DB에 반영됨 ({submit(args.work, args.timeout)})")
+            return 0
         db = connect(args.db)
         if args.cmd == "init":
-            db.execute("BEGIN;\n" + (ROOT / "db" / "schema.sql").read_text(encoding="utf-8") + "\nCOMMIT;")
+            print(init(db))
+        elif args.cmd == "check":
+            print(check(db))
+        elif args.cmd == "apply-inbox":
+            print(f"레코드 변경 {apply_inbox(db, args.repo, args.actor, args.run_url)}건 반영")
         elif args.cmd == "import":
             print(f"{import_data(db, args.root, args.message, args.actor)}건 이관")
         elif args.cmd == "verify":

@@ -1,0 +1,65 @@
+# main의 data/를 DB로 옮긴다 — 전환할 때 사람이 한 번 돌린다(db/README.md 「전환 절차」). 주기 실행을 멈춘 뒤에만 돌린다.
+#
+# 여러 번 돌려도 된다: 중단되면 남은 것만 넣고, 이관 뒤의 변경이 이미 있으면 거절한다. 끝나면 main과 DB가 같은지 대조한다.
+name: "Data Import"
+
+on:
+  workflow_dispatch:
+    inputs:
+      db_check:
+        description: "이관하지 않고 DB 연결만 확인"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    name: Import data/ into the database
+    if: ${{ !inputs.db_check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # homelab-k3s-mcp OIDC
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: harness
+          persist-credentials: false
+
+      - name: Connect database
+        id: mcp
+        uses: ./harness/.github/actions/homelab-mcp
+        with:
+          harness-dir: harness
+          url: ${{ vars.HOMELAB_K3S_MCP_URL || 'https://homelab-k3s-mcp.llkm.nl/mcp' }}
+          audience: ${{ vars.HOMELAB_K3S_MCP_AUDIENCE || 'homelab-k3s-mcp' }}
+          log-dir: ${{ runner.temp }}/mcp
+          required-tools: db_query db_exec
+          recommended-tools: ""
+          read-token-env: ""
+
+      - name: Import and verify
+        env:
+          RECONCILER_DB: mcp+${{ steps.mcp.outputs.local-url }}#reconciler
+        run: |
+          tool="harness/.github/scripts/reconciler_db.py"
+          python3 "$tool" init
+          python3 "$tool" import --message "import from git $(git -C harness rev-parse HEAD)"
+          python3 "$tool" verify
+
+  # db_check=true 수동 실행: 이 워크플로의 신원으로 DB에 닿는지만 본다.
+  db-check:
+    if: inputs.db_check
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/db-check.yml

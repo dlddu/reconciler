@@ -16,6 +16,10 @@ name: "Reconciler · Work Planner (Claude Code)"
 on:
   workflow_dispatch:
     inputs:
+      db_check:
+        description: "본 작업 대신 DB 연결만 확인(db/README.md)"
+        type: boolean
+        default: false
       target_id:
         description: "계획할 대상 지목(rct_... task · tbm_... 모델 · tbm_.../rct_... — rct id가 여러 모델에 겹치면 마지막 형식). 비우면 자동 선정"
         required: false
@@ -40,6 +44,7 @@ env:
 jobs:
   run:
     name: Run reconciler-work-planner
+    if: ${{ !inputs.db_check }}
     runs-on: ubuntu-latest
     environment: llm-claude # 모델 키는 이 environment에만 있다(README 「모델 키 격리」)
     timeout-minutes: 90
@@ -146,3 +151,11 @@ jobs:
             echo
             cat "$OUT/logs/select-target.md" 2>/dev/null || true
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # db_check=true 수동 실행: 이 워크플로의 신원으로 DB에 닿는지만 본다.
+  db-check:
+    if: inputs.db_check
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/db-check.yml
