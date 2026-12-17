@@ -1,0 +1,29 @@
+# 체크아웃의 data/를 DB 스냅샷(data-snapshot 브랜치)으로 바꿔 커밋한다 — 운영 DB에 닿지 않는 스킬 빌드용.
+# 브랜치가 없으면(운영 데이터의 원본이 git이면) 그대로 둔다.
+name: reconciler data (snapshot)
+description: data/를 data-snapshot 브랜치 내용으로 바꾸기
+
+inputs:
+  checkout-dir:
+    description: reconciler 체크아웃
+    required: false
+    default: ws/reconciler
+
+runs:
+  using: composite
+  steps:
+    - name: Overlay data-snapshot
+      shell: bash
+      env:
+        DIR: ${{ inputs.checkout-dir }}
+      run: |
+        cd "$DIR"
+        rc=0; git ls-remote --exit-code --heads origin data-snapshot > /dev/null || rc=$?
+        if [ "$rc" = 2 ]; then echo "data-snapshot 브랜치 없음 — main의 data/를 쓴다"; exit 0; fi
+        [ "$rc" = 0 ] || { echo "::error::data-snapshot 브랜치를 확인하지 못함"; exit 1; }
+        git fetch --quiet --depth 1 origin data-snapshot
+        git rm -r --quiet --ignore-unmatch data
+        git checkout FETCH_HEAD -- data
+        git rm --quiet --force data/.snapshot.json
+        git -c user.name="reconciler-bot" -c user.email="reconciler@dlddu.dev" \
+          commit --quiet --allow-empty -m "$(git log -1 --format=%s FETCH_HEAD)"

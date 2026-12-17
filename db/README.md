@@ -81,11 +81,12 @@ reconciler_db.py submit --work <경로>   # data-inbox/<sha> 로 올리고 결�
 1. 서버 OIDC 규칙과 테넌트 배정(위 「접근 권한」).
 2. flux-cd-apps `reconciler-trigger`의 사전 확인이 `data/`를 `data-snapshot` 브랜치에서 읽게.
 3. plugin-marketplace의 `reconciler-repo-access`가 사람 세션에서 `open`·`submit`을 쓰게.
-4. 스킬 빌드 test의 샌드박스·replay 픽스처(지금은 git 이력에서 후보를 찾는다). 운영 전환을 막지는 않는다.
+4. 스킬 빌드의 리뷰 replay 픽스처가 전환 뒤의 리뷰도 후보로 찾게(지금은 전환 전 git 이력에서만 찾는다). 데이터는 스냅샷을 쓴다.
 
 ## 전환 절차
 
-1. CronWorkflow(`reconciler-trigger`)를 모두 suspend 하고 돌고 있는 실행이 끝나기를 기다린다. 점유 중
+1. 주기를 멈추고 돌고 있는 실행이 끝나기를 기다린다. CronWorkflow를 직접 suspend 하면 Flux가 10분 안에 되돌린다 — flux-cd-apps
+   매니페스트에 `suspend: true`를 적거나 GitHub에서 워크플로를 끈다. 점유 중
    (`assessing`·`planning`·`reviewing`·`executing`·`verifying`) task가 남으면 풀거나 그대로 옮길지 정한다.
 2. 「Data Import」를 돌린다(이관 + 대조). 실패하면 멈춘다.
 3. `RECONCILER_STORE=db`를 켜고 「Data Snapshot」을 한 번 돌린다.
