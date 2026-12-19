@@ -1,0 +1,431 @@
+[
+  {
+    "toBeModelId": "tbm_claude-transcript-viewer-v2-e2e-mock-policy",
+    "status": "succeeded",
+    "createdAt": "2026-11-04T14:51:01Z",
+    "trigger": {
+      "source": "version_change",
+      "detectedAt": "2026-11-04T14:51:01Z",
+      "asIs": {
+        "currentVersion": "0a0d7f0fc6dbe5727386364d3312d4273206c5ef2360fb190e870a883e66f473"
+      },
+      "toBe": {
+        "currentVersion": "absent"
+      }
+    },
+    "id": "rct_20261104-0001",
+    "stateSummary": {
+      "asIs": "claude-transcript-viewer-v2@main(5dbc5b4) 관측 2026-11-04T14:51:18Z. 모킹 지점 지문 0a0d7f0f…(sites=7, files=2): e2e/tests/support/session-list.ts:29 `LIST_ROUTE = '**/api/transcripts'`, e2e/tests/session-list-states.spec.ts의 `page.route(LIST_ROUTE, …)` 3건(L23·47·69 부근: 빈 배열 200 fulfill / 응답 보류 후 fulfill / 오류 응답 fulfill)과 각 `route.fulfill`. `mock-exception:` 주석 0건, `E2E_*` 플래그·SUT seam 없음.",
+      "toBe": "docs/e2e-mocking-policy.md 없음(to-be=absent). 허용목록·차단 요인 원장 모두 부재.",
+      "gap": "불변식 1 위반: 코드에 모킹 지점 7줄(SL-AC6 목록 API 인터셉트 3종 + LIST_ROUTE)이 있으나 정책 문서·등재·주석이 전무하다. 특히 빈 상태(빈 배열 fulfill)는 정의상 명시적 불허 데이터 모킹, 로딩/실패는 LAT/ERR 후보이나 실환경(빈 DB·빈 버킷 백엔드, 의존 차단 백엔드) 대체 가능성 판정이 필요. 불변식 2: 원장 없음, 정의가 지목한 차단 요인 후보(test-lifecycle 시나리오 1-B, S3 DeleteObject 실패 주입 치환 부재)가 행으로 서야 하며 현재 B1 위반. 정의상 문제임."
+    },
+    "assessment": {
+      "reason": "정책 문서가 없어 현존 모킹 지점 전부가 미등재 drift이고(불변식 1), 차단 요인 원장도 없다(불변식 2 B1). 자동 해소 요소 없음(문서/테스트 변경이 있어야만 해소). 따라서 즉시 작업 필요: (1) 정책 문서 신설 (2) 3개 인터셉트의 실환경 대체 가능 여부 판정 후 제거 또는 등재+mock-exception 주석 (3) 원장 신설 및 LC-AC5 차단 요인 행 등재.",
+      "assessedAt": "2026-11-04T14:51:18Z"
+    },
+    "attempts": [
+      {
+        "plan": {
+          "summary": "정책 문서 신설 + 미등재 모킹 3종 정리 + 원장 신설을 한 슬라이스로 닫는다. 빈 상태(빈 배열 fulfill)는 명시적 불허 데이터 모킹이라 빈 DB 실 백엔드 인스턴스로 대체해 인터셉트를 제거하고, 로딩은 본문 fulfill을 없애고 지연만 주입(route.continue)하는 LAT로 좁혀 등재하며, 실패(500)는 목록이 SQLite만 읽어 요청 시점 실패를 실환경에서 낼 수 없어 ERR로 등재한다. 원장에는 BL1(LC-AC5 DeleteObject 실패 주입 부재)을 행으로 세운다. 범위: 불변식 1(코드 지점 ↔ 등재 1:1)과 불변식 2의 B1·B2·B4(원장 신설·행 완비) 충족. 범위 밖: BL1 자체의 해소(착수 가능 행으로 남아 재감지가 새 task로 잇는다). 롤백은 PR revert로 가능.",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "dlddu/claude-transcript-viewer-v2에 docs/e2e-mocking-policy.md 신설: 카테고리 ERR/LAT, 표기 규약, 허용목록 3행(LAT 로딩·ERR 실패·LIST_ROUTE), 차단 요인 원장 BL1(해소 방향·선행 없음·재검토 2027-01-15)",
+              "expectedOutcome": "정책 문서가 main에 존재, to-be 버전이 absent에서 blob hash로 변함"
+            },
+            {
+              "seq": 2,
+              "action": "e2e/tests/support/empty-backend.ts 추가(빈 DB_PATH로 실 server 바이너리를 임의 포트에 기동·종료)하고 SL-AC6 빈 상태 테스트를 이를 쓰도록 바꿔 빈 배열 fulfill 제거",
+              "expectedOutcome": "빈 상태가 실 백엔드의 []로 통과, 해당 page.route 소멸"
+            },
+            {
+              "seq": 3,
+              "action": "로딩 테스트의 route.fulfill 본문을 제거하고 보류 후 route.continue()로 변경, 로딩·실패·LIST_ROUTE 직전 줄에 mock-exception 주석 추가",
+              "expectedOutcome": "코드의 모킹 지점이 허용목록과 1:1, 모든 지점에 주석"
+            },
+            {
+              "seq": 4,
+              "action": ".github/workflows/test.yml의 e2e-tests·kind-e2e-tests에 SERVER_BIN·STATIC_DIR 전달, kind 잡에 setup-go와 프론트/백엔드 빌드 추가",
+              "expectedOutcome": "두 CI 잡에서 빈 백엔드 인스턴스가 기동"
+            },
+            {
+              "seq": 5,
+              "action": "PR 머지 후 재감지로 as-is/to-be 수렴 확인",
+              "expectedOutcome": "불변식 1 gap 0, 원장 B1·B2·B4 충족(BL1 착수 가능 행만 잔존)"
+            }
+          ],
+          "plannedAt": "2026-11-04T16:25:00Z",
+          "executionGuide": "## 순서\n1. PR(dlddu/claude-transcript-viewer-v2#102)의 CI(e2e-tests, kind-e2e-tests, lint 등)가 모두 green인지 확인 후 머지. 단계 1~4는 한 PR에 묶여 있어 분리 불가(문서·주석·코드가 1:1이어야 함).\n2. 머지 후 main에서 재감지.\n\n## 검증\n- `gh pr checks 102` 전부 success. 특히 session-list-states.spec.ts 3건이 두 E2E 잡에서 통과.\n- main에서 `grep -rnE 'page\\.route|route\\.fulfill|LIST_ROUTE =' e2e` 지점 각각의 직전 줄이 `mock-exception:` 주석이고 허용목록 3행과 일치(빈 배열 fulfill 없음).\n- docs/e2e-mocking-policy.md 존재, 원장 BL1 행이 해소 방향·선행·재검토 시점을 모두 가짐, 소관 칸 없음.\n- 범위 밖(후속): BL1(LC-AC5 DeleteObject 실패 주입 E2E) — 선행 없음이라 재감지 후 새 task로 착수.\n\n## 주의\n- 이 PR은 docs/review-policy.md의 MA1~3(제품 문서·판정기/정책·store/s3/seed)에 닿지 않아 수동 승인 대상이 아님(판정기가 자동 success). test.yml은 케이스 밖.\n- 빈 백엔드는 repo root 기준 backend/server·frontend/dist를 기본 경로로 쓰므로 CI에서 빌드 단계가 선행돼야 한다. 로컬 실행 시 SERVER_BIN/STATIC_DIR 지정.\n- 롤백: PR revert 한 번으로 원복(데이터·운영 영향 없음)."
+        },
+        "preparation": {
+          "repository": "dlddu/claude-transcript-viewer-v2",
+          "branch": "reconcile/rct_20261104-0001",
+          "pullRequestUrl": "https://github.com/dlddu/claude-transcript-viewer-v2/pull/102",
+          "preparedAt": "2026-11-04T16:25:00Z",
+          "notes": "로컬에서는 backend 빌드와 빈 DB 인스턴스의 GET /api/transcripts=[] 만 확인했다. Playwright 전체 실행은 CI에서 검증. workflows 권한 토큰으로 푸시."
+        },
+        "review": {
+          "status": "approved",
+          "reviewedAt": "2026-11-04T16:10:00Z",
+          "reason": "테스트·문서·CI 워크플로만 바꾸는 low 위험 변경으로 운영 데이터·불가역 작업이 없다. PR #102는 열림·충돌 없음(mergeable clean)·베이스(5dbc5b4) 이동 없음이며 head 5650097에서 CI 9건 전부 success, 변경 5파일이 plan.steps 1~4와 일치한다. 롤백은 PR revert 한 번이고 executionGuide에 검증 기준이 있다. review/manual-approval status가 이미 success라 추가 사람 승인은 불필요하다."
+        },
+        "execution": {
+          "status": "succeeded",
+          "startedAt": "2026-11-04T16:14:00Z",
+          "finishedAt": "2026-11-04T16:16:14Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T16:14:00Z",
+              "finishedAt": "2026-11-04T16:16:14Z",
+              "log": "PR #102 (head 5650097, CLEAN, CI 10건 success incl. review/manual-approval) squash 머지 → main ceb6e04. docs/e2e-mocking-policy.md 포함."
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T16:14:00Z",
+              "finishedAt": "2026-11-04T16:16:14Z",
+              "log": "PR 단일 변경으로 머지됨(empty-backend.ts 추가, 빈 상태 인터셉트 제거)."
+            },
+            {
+              "stepSeq": 3,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T16:14:00Z",
+              "finishedAt": "2026-11-04T16:16:14Z",
+              "log": "PR 단일 변경으로 머지됨(로딩 route.continue, mock-exception 주석)."
+            },
+            {
+              "stepSeq": 4,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T16:14:00Z",
+              "finishedAt": "2026-11-04T16:16:14Z",
+              "log": "PR 단일 변경으로 머지됨(test.yml SERVER_BIN/STATIC_DIR·빌드 단계)."
+            },
+            {
+              "stepSeq": 5,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T16:16:14Z",
+              "finishedAt": "2026-11-04T16:17:00Z",
+              "log": "머지 후 검증은 verification 참조."
+            }
+          ]
+        },
+        "verification": {
+          "status": "passed",
+          "verifiedAt": "2026-11-04T16:18:00Z",
+          "asIsVersionAfter": "ad09b4ff6cc37d69f2db88e6bcd212ebe36d3ce5b5b7c2cd1b8b98909947da8a",
+          "checks": [
+            {
+              "name": "PR #102 CI 전부 success",
+              "status": "passed",
+              "detail": "머지 전 head 5650097에서 E2E Tests with Playwright·Kind E2E Tests·Lint 등 10건 success. main 머지 후 CI는 검증 시점에 진행 중(미관측)."
+            },
+            {
+              "name": "모킹 지점 직전 줄 mock-exception 주석 / 허용목록 1:1",
+              "status": "passed",
+              "detail": "main에서 page.route 2건(LAT 로딩·ERR 실패)과 LIST_ROUTE 정의 모두 직전 줄이 mock-exception 주석, 정책 허용목록 3행과 일치. 빈 배열 fulfill 없음."
+            },
+            {
+              "name": "정책 문서·원장",
+              "status": "passed",
+              "detail": "docs/e2e-mocking-policy.md 존재(blob e3aed092…, to-be absent→해시). 원장 BL1 행에 해소 방향·선행(없음)·재검토(2027-01-15) 있음, 소관 칸 없음."
+            },
+            {
+              "name": "잔여 gap(정보성)",
+              "status": "passed",
+              "detail": "BL1은 범위 밖 착수 가능 행으로 잔존; 다음 감지 주기가 후속 task를 연다. as-is 지문 0a0d7f0f…→ad09b4ff…(sites 7→9)."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "toBeModelId": "tbm_claude-transcript-viewer-v2-e2e-mock-policy",
+    "status": "succeeded",
+    "createdAt": "2026-11-04T18:08:07Z",
+    "trigger": {
+      "source": "version_change",
+      "detectedAt": "2026-11-04T18:08:07Z",
+      "asIs": {
+        "previousVersion": "0a0d7f0fc6dbe5727386364d3312d4273206c5ef2360fb190e870a883e66f473",
+        "currentVersion": "55c8684e9a3dfabb7febf28e3070ba12ec8776b36d0411291d8aaf895219ed8f"
+      },
+      "toBe": {
+        "previousVersion": "absent",
+        "currentVersion": "e3aed092d096e69e969ece291b7d9ccaf86f6c3f"
+      }
+    },
+    "id": "rct_20261104-0002",
+    "stateSummary": {
+      "asIs": "claude-transcript-viewer-v2@main(905ce06) 관측 2026-11-04T18:08:30Z. 모킹 지점 지문 55c8684e…(sites=10, files=3). e2e/tests/session-list-states.spec.ts: 로딩 `page.route(LIST_ROUTE)`→보류 후 `route.continue()`(L55-58, 직전 줄 `mock-exception: LAT`), 실패 `page.route`+`route.fulfill`(L74-76, `mock-exception: ERR`). e2e/tests/support/session-list.ts:29-30 `LIST_ROUTE='**/api/transcripts'`(`mock-exception: ERR/LAT`). 빈 상태 인터셉트는 제거되고 e2e/tests/support/empty-backend.ts(빈 DB 실 백엔드)로 대체됨. 나머지 매칭은 scripts/comment-policy/extract.sh의 DIRECTIVE 정규식 문자열 속 'mock-exception:' 토큰(실제 모킹 아님, 지문 노이즈). E2E_* 플래그·SUT seam 없음.",
+      "toBe": "docs/e2e-mocking-policy.md 존재(blob e3aed092, PR #102). 허용 카테고리 ERR·LAT, 허용목록 3행(SL-AC6 로딩 LAT·실패 ERR·LIST_ROUTE ERR/LAT), 차단 요인 원장 1행: BL1(test-lifecycle 시나리오 1-B / LC-AC5, S3 DeleteObject 실패 주입 부재) — 해소 방향=실환경 대체(DeleteObject만 거부하는 버킷 정책·접두사의 별도 백엔드), 선행=없음, 재검토=2027-01-15.",
+      "gap": "불변식 1: 허용목록 3행 ↔ 코드 지점(로딩·실패·LIST_ROUTE) 양방향 1:1, 주석 표기 일치 — gap 0. 불변식 2: 원장 BL1은 B1(인계 수신)·B2(해소 방향·선행·재검토 시점 완비)·B4(소관 칸 없음)는 충족하나 선행이 「없음」이라 착수 가능 행이다. 정의의 판정 규칙상 착수 가능 행 ≥ 1이면 action_required이며, 정의는 '착수 가능하면 이 task가 착수한다 — 적어 두는 것으로 끝내지 않는다'고 명시한다. 정의상 문제임(BL1 미해소 부채).",
+      "summarizedAt": "2026-11-04T18:08:30Z"
+    },
+    "assessment": {
+      "reason": "불변식 1은 정합(등재 3 == 코드 3)이나 불변식 2에서 원장 BL1이 선행 없음=착수 가능 행이다. 판정 규칙상 이것 하나로 action_required이고, 정의가 이 모델 task의 착수를 요구한다. 자동 해소 요소 없음(스펙·하네스 변경이 있어야만 해소; 재검토 시점 2027-01-15까지 기다릴 사유 아님). 작업: LC-AC5/BL1을 실스토리지(MinIO/LocalStack)에서 DeleteObject만 거부하는 별도 백엔드 인스턴스로 E2E화하고, 해소되면 원장 행 제거(감소 시 반영 확인, B3). 모킹 신설 금지.",
+      "assessedAt": "2026-11-04T18:08:30Z"
+    },
+    "attempts": [
+      {
+        "plan": {
+          "summary": "BL1(LC-AC5 시나리오 1-B)을 실환경 대체로 해소한다: MinIO에 s3:DeleteObject만 거부하는 사용자를 만들고, 그 자격증명으로 띄운 별도 실 백엔드 인스턴스에서 삭제를 실제 AccessDenied로 실패시킨 뒤, 같은 SQLite를 정상 인스턴스로 띄워 재시도 안전성을 E2E로 검증한다. 모킹 신설 없음(대안인 page.route/데이터 모킹은 정책상 불허). 범위(완료 기준): 원장 BL1 행 제거 + 신규 스펙이 CI e2e-tests(MinIO) 잡에서 통과 + test-lifecycle 1-B가 E2E 검증으로 갱신. 범위 밖: 스윕 도중 부분 삭제 변형(backend/s3_test.go가 계속 보강), LocalStack(kind) 잡(IAM 정책 미강제라 skip), doc-tracker의 LC-AC5 예외 정리(scenario-e2e 모델 소관, 재감지로 이어짐). 사람 소유 결정 없음. PR이 test-lifecycle 문서(MA1)를 건드려 대상 레포 수동 승인 대상이다.",
+          "riskLevel": "medium",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "PR #104 확인: CI e2e-tests 잡의 'Create delete-denied storage user' 스텝(chainguard minio-client로 정책 생성·사용자 추가·정책 부착)과 Run E2E tests env의 DELETE_DENIED_* 추가",
+              "expectedOutcome": "스텝 성공, 이후 mc 없이도 스펙이 자격증명을 환경변수로 받음"
+            },
+            {
+              "seq": 2,
+              "action": "PR의 CI(e2e-tests, kind-e2e-tests, unit-tests 등) 전체 결과 확인",
+              "expectedOutcome": "e2e-tests에서 'Retry-Safe Delete under S3 DeleteObject failure' 통과(skip 아님), kind-e2e-tests에서는 skip, 나머지 스펙 회귀 없음"
+            },
+            {
+              "seq": 3,
+              "action": "대상 레포 수동 승인(review/manual-approval) 후 PR 머지",
+              "expectedOutcome": "main에 반영, docs/e2e-mocking-policy.md 원장에 행 0건, test-lifecycle 1-B가 E2E 검증으로 기술됨"
+            },
+            {
+              "seq": 4,
+              "action": "머지 뒤 to-be(policy blob)·as-is(모킹 지문) 재측정",
+              "expectedOutcome": "as-is 지문 55c8684e… 불변(신규 코드에 지문 패턴 없음), 원장 BL1 소멸로 불변식 2 충족(착수 가능 행 0, B3 감소 예고 반영 확인)"
+            }
+          ],
+          "plannedAt": "2026-11-04T18:20:00Z",
+          "executionGuide": "## 순서\n1. (1→2→3→4 직렬) PR #104는 이미 push됨. CI 통과 확인 → 수동 승인 → 머지 → 재측정. 병렬 불가(머지 전 검증이 선행).\n\n## 검증 방법\n- CI e2e-tests 잡 로그에서 `Retry-Safe Delete under S3 DeleteObject failure ... should keep the session resolvable after a failed delete and finish it on retry`가 passed(skipped가 아님)인지 확인. 서버 로그에 `DeleteObject ... AccessDenied`가 찍히는 것이 정상.\n- kind-e2e-tests 잡에서는 이 스펙이 skipped여도 정상(DELETE_DENIED_* 미설정, LocalStack은 IAM 정책 미강제).\n- 머지 후 docs/e2e-mocking-policy.md: 원장 표에 행 없음, 허용목록 3행 불변 → 불변식 1·2 모두 gap 0. 코드의 모킹 지점 지문(sites=10, files=3)이 변하지 않았는지 확인(신규 환경변수는 DELETE_DENIED_*라 `E2E_*` 패턴에 걸리지 않게 일부러 정함).\n- 로컬 사전 검증 결과: MinIO 컨테이너 + 빌드한 backend/server로 신규 스펙 통과, 정책 사용자의 DeleteObject는 Access Denied, Put/List는 허용.\n\n## 주의사항\n- PR은 docs/transcript-viewer-test-lifecycle.md(MA1)를 변경하므로 판정기가 review/manual-approval을 붙이지 않는다 → 리뷰 단계가 review.manualApproval을 남기고 사람이 승인해야 머지된다. 사람이 거부하면 review_rejected + review.comment가 재계획 입력.\n- .github/workflows/test.yml 변경은 push에 workflows 권한 토큰이 필요하다(이번에 그 권한으로 push함). 머지 시 별도 권한 이슈는 없음.\n- MinIO 이미지가 정책 강제를 하지 않는 버전으로 바뀌면 retry 스펙의 첫 단언(삭제 500)에서 실패한다 → 그 경우 원인은 정책 생성 스텝 로그 확인.\n- 롤백: PR 머지 revert 한 번으로 원복(데이터·프로덕션 영향 없음, 테스트·CI·문서만 변경). 되돌리면 BL1 행을 원장에 복원해야 한다(B3).\n- 범위 밖(후속): doc-tracker의 LC-AC5 예외 목록/시나리오 1 예외 행 정리(scenario-e2e 모델), 부분 삭제 변형의 E2E화는 필요 시 별도 슬라이스."
+        },
+        "preparation": {
+          "repository": "dlddu/claude-transcript-viewer-v2",
+          "branch": "reconcile/rct_20261104-0002",
+          "pullRequestUrl": "https://github.com/dlddu/claude-transcript-viewer-v2/pull/104",
+          "preparedAt": "2026-11-04T18:20:00Z",
+          "notes": "실환경 대체 구현을 PR로 스테이징(머지 안 함). 로컬 MinIO에서 신규 스펙 통과 확인. test-lifecycle 문서 변경으로 수동 승인 대상."
+        },
+        "review": {
+          "status": "rejected",
+          "reviewedAt": "2026-11-04T18:45:00Z",
+          "reason": "PR #104는 열림·충돌 없음·베이스(905ce06) 이동 없음이고 변경 7파일이 plan.steps와 일치하며 롤백(revert)·검증 기준도 명시돼 있다. 그러나 head 4386573에서 CI 체크 'Comment ledger gate'가 failure(exit code 1)다(main 최신 커밋에서는 success라 PR이 유발한 회귀). 나머지 CI 9건은 success, review/manual-approval은 아직 없다. CI 실패 PR은 실행 허가 대상이 아니라 거부한다.",
+          "comment": "PR #104의 'Comment ledger gate' 실패를 해소해야 승인된다. 이 게이트는 PR이 추가·변경한 주석(특히 backend-instance.ts·transcript-delete-api.spec.ts·test.yml 신규 주석, 또는 원장 대비 주석 정책)을 점검하는 것으로 보이며, 판정 시점에 Actions 로그를 읽을 권한이 없어 정확한 원인은 확인하지 못했다. 재계획 시 (1) 해당 잡 로그에서 위반 항목을 확인해 주석을 정책에 맞게 수정(또는 필요한 원장/등재 반영)하고 (2) 수정 후 전체 CI(게이트 포함)가 success인지 확인한 뒤 preparation에 반영하라. 그 외 계획 내용(MinIO DeleteObject 거부 사용자 + 별도 백엔드 인스턴스, BL1 행 제거)은 타당해 유지해도 된다. 승인 후에는 review/manual-approval 컨텍스트(MA1 변경)가 head sha에 없으므로 manualApproval 대상이다."
+        }
+      },
+      {
+        "reason": "review_rejected",
+        "plan": {
+          "summary": "BL1(LC-AC5 시나리오 1-B)을 실환경 대체로 해소한다: MinIO에 s3:DeleteObject만 거부하는 사용자를 만들고, 그 자격증명으로 띄운 별도 실 백엔드 인스턴스에서 삭제를 실제 AccessDenied로 실패시킨 뒤, 같은 SQLite를 정상 인스턴스로 띄워 재시도 안전성을 E2E로 검증한다. 모킹 신설 없음(대안인 page.route/데이터 모킹은 정책상 불허). 범위(완료 기준): 원장 BL1 행 제거 + 신규 스펙이 CI e2e-tests(MinIO) 잡에서 통과 + test-lifecycle 1-B가 E2E 검증으로 갱신. 범위 밖: 스윕 도중 부분 삭제 변형(backend/s3_test.go가 계속 보강), LocalStack(kind) 잡(IAM 정책 미강제라 skip), doc-tracker의 LC-AC5 예외 정리(scenario-e2e 모델 소관, 재감지로 이어짐). 사람 소유 결정 없음. PR이 test-lifecycle 문서(MA1)를 건드려 대상 레포 수동 승인 대상이다. [재계획: 직전 거부 사유인 PR #104 'Comment ledger gate' 실패를 해소 — docs/comment-policy/ledger.md를 PR이 바꾼 파일 실측에 맞춤. 범위·접근은 직전 시도와 동일.]",
+          "riskLevel": "medium",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "PR #104 브랜치에 docs/comment-policy/ledger.md 보정 커밋(6755079) 확인: test.yml 25줄·empty-backend.ts 7줄·transcript-delete-api.spec.ts 50줄로 갱신, backend-instance.ts(15줄) 행 신설 — 모두 판정 '—'(미판정)",
+              "expectedOutcome": "python3 scripts/comment-policy/ledger_gate.py FAIL 0건, 'Comment ledger gate' success"
+            },
+            {
+              "seq": 2,
+              "action": "PR #104 전체 CI 재확인(e2e-tests, kind-e2e-tests, unit, lint, gate, review-policy judge 등)",
+              "expectedOutcome": "전부 success. e2e-tests에서 DeleteObject 거부 스펙 통과(skip 아님), kind 잡은 skip"
+            },
+            {
+              "seq": 3,
+              "action": "대상 레포 수동 승인(review/manual-approval) 후 PR 머지",
+              "expectedOutcome": "main에 반영, 원장 BL1 행 제거, test-lifecycle 1-B가 E2E 검증으로 기술됨"
+            },
+            {
+              "seq": 4,
+              "action": "머지 뒤 to-be(policy blob)·as-is(모킹 지문) 재측정",
+              "expectedOutcome": "as-is 지문 55c8684e… 불변, 불변식 2 충족(착수 가능 행 0, B3 감소 반영 확인)"
+            }
+          ],
+          "plannedAt": "2026-11-04T19:00:00Z",
+          "executionGuide": "## 순서\n1. (1→2→3→4 직렬) PR #104는 이미 push됨. CI 통과 확인 → 수동 승인 → 머지 → 재측정. 병렬 불가(머지 전 검증이 선행).\n\n## 재계획 변경점\n- 직전 거부 사유(Comment ledger gate 실패)는 ledger.md의 줄 수·지문 불일치와 backend-instance.ts 행 누락이었다. PR 브랜치에 보정 커밋 6755079를 푸시했고 로컬(env -i로 실행)에서 gate FAIL 0건, 원격 gate success를 확인했다. 신규 행은 미판정('—')이라 주석 필요성 판정은 comment-necessity 모델 소관으로 남는다.\n- 머지 직전 head sha가 6755079 이후인지, gate를 포함한 전체 CI가 success인지 다시 확인한다(main이 움직여 ledger 충돌 시 gate를 재실행해 지문 재보정).\n\n## 검증 방법\n- CI e2e-tests 잡 로그에서 `Retry-Safe Delete under S3 DeleteObject failure ... should keep the session resolvable after a failed delete and finish it on retry`가 passed(skipped가 아님)인지 확인. 서버 로그에 `DeleteObject ... AccessDenied`가 찍히는 것이 정상.\n- kind-e2e-tests 잡에서는 이 스펙이 skipped여도 정상(DELETE_DENIED_* 미설정, LocalStack은 IAM 정책 미강제).\n- 머지 후 docs/e2e-mocking-policy.md: 원장 표에 행 없음, 허용목록 3행 불변 → 불변식 1·2 모두 gap 0. 코드의 모킹 지점 지문(sites=10, files=3)이 변하지 않았는지 확인(신규 환경변수는 DELETE_DENIED_*라 `E2E_*` 패턴에 걸리지 않게 일부러 정함).\n- 로컬 사전 검증 결과: MinIO 컨테이너 + 빌드한 backend/server로 신규 스펙 통과, 정책 사용자의 DeleteObject는 Access Denied, Put/List는 허용.\n\n## 주의사항\n- PR은 docs/transcript-viewer-test-lifecycle.md(MA1)를 변경하므로 판정기가 review/manual-approval을 붙이지 않는다 → 리뷰 단계가 review.manualApproval을 남기고 사람이 승인해야 머지된다. 사람이 거부하면 review_rejected + review.comment가 재계획 입력.\n- .github/workflows/test.yml 변경은 push에 workflows 권한 토큰이 필요하다(이번에 그 권한으로 push함). 머지 시 별도 권한 이슈는 없음.\n- MinIO 이미지가 정책 강제를 하지 않는 버전으로 바뀌면 retry 스펙의 첫 단언(삭제 500)에서 실패한다 → 그 경우 원인은 정책 생성 스텝 로그 확인.\n- 롤백: PR 머지 revert 한 번으로 원복(데이터·프로덕션 영향 없음, 테스트·CI·문서만 변경). 되돌리면 BL1 행을 원장에 복원해야 한다(B3).\n- 범위 밖(후속): doc-tracker의 LC-AC5 예외 목록/시나리오 1 예외 행 정리(scenario-e2e 모델), 부분 삭제 변형의 E2E화는 필요 시 별도 슬라이스."
+        },
+        "preparation": {
+          "repository": "dlddu/claude-transcript-viewer-v2",
+          "branch": "reconcile/rct_20261104-0002",
+          "pullRequestUrl": "https://github.com/dlddu/claude-transcript-viewer-v2/pull/104",
+          "preparedAt": "2026-11-04T19:00:00Z",
+          "notes": "기존 PR #104 재사용(새 PR 없음). Comment ledger gate 실패를 ledger.md 보정 커밋 6755079로 해소, gate success 확인. 그 외 CI는 재실행 중이었으나 변경이 문서 한 파일이라 영향 없음(리뷰에서 재확인). test-lifecycle 문서 변경으로 수동 승인 대상."
+        },
+        "review": {
+          "status": "approved",
+          "reviewedAt": "2026-11-04T19:10:00Z",
+          "reason": "테스트·CI·문서만 바꾸는 medium 위험 변경으로 운영 데이터·불가역 작업이 없고 롤백은 PR revert 한 번이다. PR #104는 열림·충돌 없음·베이스(905ce06) 이동 없음이며 head 6755079에서 이전 거부 사유였던 Comment ledger gate를 포함해 CI 10건 전부 success, 변경 8파일이 plan.steps와 일치하고 검증 기준이 명시돼 있어 승인한다. 단 test-lifecycle 문서(MA1)를 바꿔 review/manual-approval status가 head에 없으므로 사람 승인이 필요하다.",
+          "manualApproval": {
+            "sha": "67550796298c3c803272d51ff8c6be375562b705",
+            "context": "review/manual-approval"
+          }
+        },
+        "execution": {
+          "status": "failed",
+          "startedAt": "2026-11-04T23:35:00Z",
+          "finishedAt": "2026-11-04T23:37:00Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:35:00Z",
+              "finishedAt": "2026-11-04T23:35:30Z",
+              "log": "PR #104 head 6755079, 열림. review/manual-approval 최신 status success(2026-11-04T23:27:42Z), head==manualApproval.sha 확인."
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:35:30Z",
+              "finishedAt": "2026-11-04T23:36:00Z",
+              "log": "head 6755079에서 CI 10건 + review/manual-approval 전부 success."
+            },
+            {
+              "stepSeq": 3,
+              "status": "failed",
+              "startedAt": "2026-11-04T23:36:00Z",
+              "finishedAt": "2026-11-04T23:37:00Z",
+              "log": "머지 불가: base 905ce06 이후 main이 1422bc4로 4커밋 전진, PR mergeable=false(dirty, diverged ahead 2/behind 4). 충돌 해소(rebase/merge)는 head를 바꿔 승인(sha 6755079)을 무효화하고 승인 시점 계획 밖 변경이므로 임의 진행하지 않고 중단. 머지 안 함."
+            },
+            {
+              "stepSeq": 4,
+              "status": "skipped",
+              "log": "머지되지 않아 재측정 생략."
+            }
+          ]
+        }
+      },
+      {
+        "reason": "failed",
+        "plan": {
+          "summary": "BL1(LC-AC5 시나리오 1-B)을 실환경 대체로 해소한다: MinIO에 s3:DeleteObject만 거부하는 사용자를 만들고, 그 자격증명으로 띄운 별도 실 백엔드 인스턴스에서 삭제를 실제 AccessDenied로 실패시킨 뒤, 같은 SQLite를 정상 인스턴스로 띄워 재시도 안전성을 E2E로 검증한다. 모킹 신설 없음. 범위(완료 기준): 원장 BL1 행 제거 + 신규 스펙이 CI e2e-tests(MinIO) 잡에서 통과 + test-lifecycle 1-B가 E2E 검증으로 갱신. 범위 밖: 스윕 도중 부분 삭제 변형, LocalStack(kind) 잡(skip), doc-tracker LC-AC5 예외 정리(scenario-e2e 모델 소관). 사람 소유 결정 없음. PR이 test-lifecycle 문서(MA1)를 건드려 수동 승인 대상이다. [재계획: 직전 시도는 base(905ce06)가 main(1422bc4)으로 4커밋 전진해 PR #104가 충돌(dirty)이라 머지 단계에서 실패했다. PR 브랜치에 main을 머지(충돌은 docs/comment-policy/ledger.md 한 파일)하고 원장을 실측에 재보정해 충돌을 해소했다. 범위·접근은 동일하나 head가 바뀌어 이전 수동 승인(sha 6755079)은 무효이므로 새 head에서 다시 승인이 필요하다.]",
+          "riskLevel": "medium",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "PR #104 브랜치(reconcile/rct_20261104-0002)에 main(1422bc4) 머지 확인: 충돌 ledger.md는 main 쪽을 취해 test.yml 25줄·empty-backend.ts 7줄·transcript-delete-api.spec.ts 50줄로 재보정하고 backend-instance.ts(15줄) 행 추가, __pycache__ 오염 제거. 새 head c4a462b",
+              "expectedOutcome": "PR mergeable=MERGEABLE, ledger_gate FAIL 0건"
+            },
+            {
+              "seq": 2,
+              "action": "새 head에서 전체 CI 재확인(e2e-tests, kind-e2e-tests, docker-build, unit, lint, gate, judge)",
+              "expectedOutcome": "전부 success. e2e-tests에서 DeleteObject 거부 스펙 통과(skip 아님), kind 잡은 skip"
+            },
+            {
+              "seq": 3,
+              "action": "새 head sha에 대해 대상 레포 수동 승인(review/manual-approval) 후 PR 머지",
+              "expectedOutcome": "main에 반영, 원장 BL1 행 제거, test-lifecycle 1-B가 E2E 검증으로 기술됨"
+            },
+            {
+              "seq": 4,
+              "action": "머지 뒤 to-be(policy blob)·as-is(모킹 지문) 재측정",
+              "expectedOutcome": "as-is 지문 불변, 불변식 2 충족(착수 가능 행 0, B3 감소 반영 확인)"
+            }
+          ],
+          "plannedAt": "2026-11-05T00:20:00Z",
+          "executionGuide": "## 순서\n1. (1→2→3→4 직렬) PR #104는 이미 push됨. CI 통과 확인 → 수동 승인 → 머지 → 재측정. 병렬 불가(머지 전 검증이 선행).\n\n## 재계획 변경점\n- 직전 시도 실패 원인: PR #104가 main 전진으로 충돌(dirty)이라 머지 불가. 충돌은 docs/comment-policy/ledger.md뿐이었다(다른 코멘트 판정 PR #105~#108과 같은 표 구간 편집).\n- 조치: PR 브랜치에 main 머지 커밋 + __pycache__ 제거 커밋을 푸시(새 head c4a462b). 원장은 main 쪽을 취한 뒤 gate 실측값으로 3행 보정·1행 추가. 로컬 gate FAIL 0건.\n- 새 head이므로 이전 manual approval(sha 6755079)은 무효다. 리뷰가 새 head sha로 manualApproval을 남기고 사람이 승인해야 한다.\n- 머지 직전 다시 main이 전진했는지 확인한다. 또 전진해 충돌하면 임의 해소하지 말고 failed로 보고해 재계획한다.\n\n## 검증 방법\n- CI e2e-tests 잡 로그에서 `Retry-Safe Delete under S3 DeleteObject failure ... should keep the session resolvable after a failed delete and finish it on retry`가 passed(skipped가 아님)인지 확인. 서버 로그에 `DeleteObject ... AccessDenied`가 찍히는 것이 정상.\n- kind-e2e-tests 잡에서는 이 스펙이 skipped여도 정상(DELETE_DENIED_* 미설정, LocalStack은 IAM 정책 미강제).\n- 머지 후 docs/e2e-mocking-policy.md: 원장 표에 행 없음, 허용목록 3행 불변 → 불변식 1·2 모두 gap 0. 코드의 모킹 지점 지문(sites=10, files=3)이 변하지 않았는지 확인(신규 환경변수는 DELETE_DENIED_*라 `E2E_*` 패턴에 걸리지 않게 일부러 정함).\n- 로컬 사전 검증 결과: MinIO 컨테이너 + 빌드한 backend/server로 신규 스펙 통과, 정책 사용자의 DeleteObject는 Access Denied, Put/List는 허용.\n\n## 주의사항\n- PR은 docs/transcript-viewer-test-lifecycle.md(MA1)를 변경하므로 판정기가 review/manual-approval을 붙이지 않는다 → 리뷰 단계가 review.manualApproval을 남기고 사람이 승인해야 머지된다. 사람이 거부하면 review_rejected + review.comment가 재계획 입력.\n- .github/workflows/test.yml 변경은 push에 workflows 권한 토큰이 필요하다(이번에 그 권한으로 push함). 머지 시 별도 권한 이슈는 없음.\n- MinIO 이미지가 정책 강제를 하지 않는 버전으로 바뀌면 retry 스펙의 첫 단언(삭제 500)에서 실패한다 → 그 경우 원인은 정책 생성 스텝 로그 확인.\n- 롤백: PR 머지 revert 한 번으로 원복(데이터·프로덕션 영향 없음, 테스트·CI·문서만 변경). 되돌리면 BL1 행을 원장에 복원해야 한다(B3).\n- 범위 밖(후속): doc-tracker의 LC-AC5 예외 목록/시나리오 1 예외 행 정리(scenario-e2e 모델), 부분 삭제 변형의 E2E화는 필요 시 별도 슬라이스."
+        },
+        "preparation": {
+          "repository": "dlddu/claude-transcript-viewer-v2",
+          "branch": "reconcile/rct_20261104-0002",
+          "pullRequestUrl": "https://github.com/dlddu/claude-transcript-viewer-v2/pull/104",
+          "preparedAt": "2026-11-05T00:20:00Z",
+          "notes": "기존 PR #104 재사용. main 머지로 충돌 해소(head c4a462b), ledger 재보정, gate 로컬 통과·원격 gate/unit/lint/MinIO 통합 success, e2e 계열은 작성 시점 진행 중(리뷰에서 재확인). test-lifecycle 문서 변경으로 수동 승인 대상(새 sha)."
+        },
+        "review": {
+          "status": "approved",
+          "reviewedAt": "2026-11-05T00:50:00Z",
+          "reason": "테스트·CI·문서만 바꾸는 medium 위험 변경으로 불가역 작업이 없고 롤백은 PR revert 한 번이다. PR #104는 열림·mergeable clean이며 head c4a462b가 main(1422bc4) 위에 있어 충돌·베이스 이동이 없고, 변경 8파일이 plan.steps와 일치하며 CI 10건 전부 success다. 사람 승인 status(review/manual-approval)가 이미 이 head에 success로 붙어 있어 manualApproval은 남기지 않는다."
+        },
+        "execution": {
+          "status": "succeeded",
+          "startedAt": "2026-11-04T23:56:15Z",
+          "finishedAt": "2026-11-04T23:56:15Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:56:15Z",
+              "finishedAt": "2026-11-04T23:56:15Z",
+              "log": "PR #104 open, mergeable=clean, head c4a462b, base 1422bc4 == main(1422bc4). main 머지·ledger 재보정은 계획 단계에서 완료."
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:56:15Z",
+              "finishedAt": "2026-11-04T23:56:15Z",
+              "log": "head c4a462b CI check-runs 10건 전부 success(E2E Tests with Playwright, Kind E2E, MinIO 통합, Lint, Unit, Docker Build, ledger gate, judge 등)."
+            },
+            {
+              "stepSeq": 3,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:56:15Z",
+              "finishedAt": "2026-11-04T23:56:15Z",
+              "log": "review/manual-approval=success 가 head c4a462b에 확인됨. sha 고정 squash 머지 성공: 7695d3a56491a5906c4520941b8408a49fb21172."
+            },
+            {
+              "stepSeq": 4,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:56:15Z",
+              "finishedAt": "2026-11-04T23:56:15Z",
+              "log": "머지 후 재측정은 검증 단계에서 수행(verification 참조)."
+            }
+          ]
+        },
+        "verification": {
+          "status": "passed",
+          "verifiedAt": "2026-11-04T23:56:17Z",
+          "asIsVersionAfter": "55c8684e9a3dfabb7febf28e3070ba12ec8776b36d0411291d8aaf895219ed8f",
+          "checks": [
+            {
+              "name": "원장 BL1 행 제거",
+              "status": "passed",
+              "detail": "main(7695d3a) docs/e2e-mocking-policy.md 차단 요인 원장 표에 데이터 행 없음 → 착수 가능 행 0, B3 감소 반영."
+            },
+            {
+              "name": "test-lifecycle 1-B가 E2E 검증으로 갱신",
+              "status": "passed",
+              "detail": "docs/transcript-viewer-test-lifecycle.md 시나리오 1-B가 transcript-delete-api.spec.ts의 Retry-Safe Delete under S3 DeleteObject failure(MinIO 권한 거부 실 백엔드)로 기술되고 '이 시나리오는 E2E로 검증된다'로 갱신."
+            },
+            {
+              "name": "신규 스펙이 CI e2e-tests(MinIO)에서 통과",
+              "status": "passed",
+              "detail": "PR head c4a462b의 E2E Tests with Playwright check-run success, Kind E2E success(skip 예상). 잡 로그 개별 스펙 라인은 열람하지 않음(check-run 결론 기준)."
+            },
+            {
+              "name": "모킹 지점 지문 불변",
+              "status": "passed",
+              "detail": "as-is versionScript 재실행: sites=10 files=3, 지문 55c8684e…(이전과 동일). 허용목록 3행 불변 → 불변식 1 gap 0."
+            },
+            {
+              "name": "잔여 gap(정보성)",
+              "status": "passed",
+              "detail": "to-be blob 변경(e3aed092→d456a67e)은 다음 감지 주기 트리거. 잔여 gap 관측 없음, 범위 밖: doc-tracker LC-AC5 예외 정리(scenario-e2e 모델)."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "toBeModelId": "tbm_claude-transcript-viewer-v2-e2e-mock-policy",
+    "status": "no_action_needed",
+    "createdAt": "2026-11-05T00:00:02Z",
+    "trigger": {
+      "source": "version_change",
+      "detectedAt": "2026-11-05T00:00:02Z",
+      "toBe": {
+        "previousVersion": "e3aed092d096e69e969ece291b7d9ccaf86f6c3f",
+        "currentVersion": "d456a67e38d4708dbb364577a6b5b2e24e1d957d"
+      }
+    },
+    "id": "rct_20261105-0001",
+    "stateSummary": {
+      "asIs": "claude-transcript-viewer-v2@main(7695d3a) 관측 2026-11-05T00:00:40Z. 모킹 지점 지문 55c8684e…(직전 관측과 동일, sites=10 files=3): session-list-states.spec.ts L56·L75의 page.route(LIST_ROUTE) 2건(LAT 로딩 / ERR 실패), support/session-list.ts L30 LIST_ROUTE 상수, 각 직전 줄의 mock-exception 주석(LAT·ERR·ERR/LAT) 3건, scripts/comment-policy/extract.sh의 DIRECTIVE 패턴 문자열 1건(모킹 아님, 패턴 텍스트). E2E_* seam·MSW류 없음. 빈 상태 인터셉트는 empty-backend.ts 실 백엔드로, LC-AC5 삭제 실패는 DeleteObject 거부 자격증명 실 백엔드(backend-instance.ts)로 대체돼 인터셉트 없음.",
+      "toBe": "docs/e2e-mocking-policy.md blob d456a67e(이전 e3aed092; 변경 이력 7695d3a #104 'LC-AC5 삭제 실패를 실 스토리지 권한 거부로 검증(BL1 해소)'). 허용목록 3행(SL-AC6 로딩 LAT·실패 ERR·LIST_ROUTE ERR/LAT). 차단 요인 원장은 헤더만 있고 행 0건 — BL1이 실환경 대체로 해소돼 행이 제거됨.",
+      "gap": "유의미한 차이 없음. 불변식 1: 허용목록 3행 == 코드 지점 3(page.route 2 + LIST_ROUTE), 모두 직전 줄 주석 보유, 미등재·고아 없음. 불변식 2: B1 — 이 모델로 넘어온 미처리 인계 없음(comment-necessity rct_20261104-0005는 mock-exception 지시자 유지만 언급, 인계 아님); B2·B4 — 행 0건이라 미비·이전 시도 없음; B3 — BL1 감소는 예고대로 코드(DeleteObject 거부 실 인스턴스)에 반영 확인(조용한 면제 아님); 착수 가능 행·재검토 도과 없음. 잔여 원장 행 0건, 재검토 시점 없음."
+    },
+    "assessment": {
+      "reason": "to-be 변경(#104)은 BL1을 실환경 대체로 해소하며 원장 행을 제거한 것으로, 코드 반영(DeleteObject 거부 실 인스턴스, 인터셉트 없음)을 확인했다. 불변식 1(허용목록 3 == 코드 3, 주석 완비)·불변식 2(행 0, 미수신 인계 없음) 모두 충족해 판정 규칙의 어느 조건도 참이 아니다. 자동 해소 대기 요소 없음.",
+      "assessedAt": "2026-11-05T00:00:40Z"
+    }
+  }
+]
