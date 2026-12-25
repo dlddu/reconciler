@@ -491,6 +491,24 @@ homelab-k3s-mcp OIDC 규칙이 없다). 이 job은 `contents: read`라 GitHub에
 `manualApproval`이 남은 채 `rejected`인 기록이 곧 사람의 거부다. 이 전이는 그 context가 아직 success가 아닐
 때만 쓰므로 executor의 점유(`approved → executing`)와 겹치지 않는다.
 
+### 승인 요청 (`manual-approval-request.yml`)
+
+승인을 기다리는 task가 사람 눈에 띄지 않아 쌓이지 않도록, 스냅샷이 갱신될 때마다 가장 오래 기다린 한 건을 골라 PocketAide에
+승인 요청을 넣는다. **요청은 무인으로 하고, 승인은 사람만 한다**(템플릿 `pr-manual-approval` P8, 2026-12-25 사용자 결정) — 사람이 앱에서
+승인해야 status가 붙고, 그 뒤는 위의 실행 조건 그대로다.
+
+- **모델에게 요청 도구를 주지 않는다.** 리뷰 워크플로가 아니라 별도 워크플로가 요청하고, 문구도 대상 레포 판정기 출력·PR·task 기록에서
+  기계적으로 만든다. 판정기를 실행하는 job에는 요청 권한이 없다.
+- **요청하지 않는 것**: PR이 닫혔거나 head가 `sha`와 다르거나 기본 브랜치와 충돌하는 건. 승인해도 실행되지 않으므로 실행 요약에만 남는다.
+- **한 번만 요청한다.** 도구는 중복을 막지 않으므로 `manual-approval-requests` 브랜치(커밋 하나)의 `requests.json`에 레포·sha·context별로
+  남긴다. 들어갔는지 알 수 없는 요청(`sending`·`unknown`)은 다시 보내지 않는다 — 앱에 없으면 `target_id`와 `force`로 수동 실행한다.
+- **속도**: 한 번에 한 건, 최근 24시간 `DAILY_LIMIT`(5)건.
+- **거절은 루프에 전해지지 않는다.** 앱에서 거절해도 task는 `approved`로 남고 다시 요청하지도 않는다. 재계획시키려면
+  `reconciler-manual-approval`로 거부 사유를 남긴다.
+
+켜기: 서버 `MCP_GITHUB_OIDC_RULES`에 이 파일 규칙(`github_commit_status_request` 하나)을 넣고, 수동 실행(`dry_run`)으로 대상과 문구를 본 뒤
+저장소 변수 `MANUAL_APPROVAL_REQUEST=on`을 만든다. 끄기: 그 변수를 지운다.
+
 ## 모델 템플릿
 
 레포마다 반복 등록되는 정합성 유형 — **제품 문서 ↔ 구현**(docs-impl),

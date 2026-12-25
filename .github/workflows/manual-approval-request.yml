@@ -1,0 +1,132 @@
+# 리뷰가 사람 승인을 요구하며 승인한 task의 승인 요청을 PocketAide에 넣는다(README 「승인 요청」).
+#
+# 요청만 한다. commit status는 사람이 앱에서 승인해야 붙고, 그 뒤 실행 단계가 다음 주기에 집는다.
+# 모델을 쓰지 않는다. 한 번에 한 건, 최근 24시간 DAILY_LIMIT건까지.
+#
+# 켜기 전에 필요한 것:
+#   1. 서버 MCP_GITHUB_OIDC_RULES에 이 파일 규칙 — 도구는 github_commit_status_request 하나.
+#   2. 저장소 변수 MANUAL_APPROVAL_REQUEST=on. 없으면 자동 실행은 아무것도 하지 않는다(끌 때도 이 변수를 지운다).
+# 켜기 전 확인은 수동 실행의 dry_run(기본값)으로 한다 — 요청을 넣지 않고 고른 대상과 문구만 요약에 보여 준다.
+name: "Reconciler · Manual Approval Request"
+
+on:
+  # 스냅샷이 갱신된 뒤에 돈다 — 리뷰가 방금 남긴 승인도 여기서 읽힌다.
+  workflow_run:
+    types: [completed]
+    workflows: ["Data Snapshot"]
+  workflow_dispatch:
+    inputs:
+      target_id:
+        description: "지목할 task(<tbm_id>/<rct_id>). 비우면 가장 오래 기다린 것"
+        type: string
+        default: ""
+      dry_run:
+        description: "요청을 넣지 않고 대상과 문구만 본다"
+        type: boolean
+        default: true
+      force:
+        description: "이미 요청한 기록과 한도를 무시한다(target_id 필수)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# 중복 요청을 막는 기록을 차례로 읽고 쓴다.
+concurrency:
+  group: manual-approval-request
+  cancel-in-progress: false
+
+env:
+  DAILY_LIMIT: "5"
+  MCP_URL: ${{ vars.HOMELAB_K3S_MCP_URL || 'https://homelab-k3s-mcp.llkm.nl/mcp' }}
+  MCP_AUDIENCE: ${{ vars.HOMELAB_K3S_MCP_AUDIENCE || 'homelab-k3s-mcp' }}
+
+jobs:
+  # 대상 레포의 판정기를 실행하므로 요청 권한(id-token)과 쓰기 권한 없이 돈다.
+  select:
+    name: Select target
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.MANUAL_APPROVAL_REQUEST == 'on' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      found: ${{ steps.select.outputs.found }}
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+
+      - name: Checkout data snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: data-snapshot
+          path: snapshot
+          persist-credentials: false
+
+      - name: Select
+        id: select
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # 공개 레포 조회 한도용
+          TARGET: ${{ inputs.target_id }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          args=(--repo harness)
+          [ "$FORCE" = true ] && args+=(--force)
+          python3 harness/.github/scripts/request_manual_approval.py "${args[@]}" select \
+            --data snapshot --target "$TARGET" --daily-limit "$DAILY_LIMIT" --out "$RUNNER_TEMP/payload.json"
+
+      - name: Upload request
+        if: steps.select.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: manual-approval-request
+          path: ${{ runner.temp }}/payload.json
+          retention-days: 14
+
+  request:
+    name: Request approval
+    needs: select
+    if: needs.select.outputs.found == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.dry_run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # manual-approval-requests 브랜치 push
+      id-token: write # homelab-k3s-mcp OIDC
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          path: harness
+
+      - name: Download request
+        uses: actions/download-artifact@v4
+        with:
+          name: manual-approval-request
+          path: request
+
+      - name: Connect MCP
+        id: mcp
+        uses: ./harness/.github/actions/homelab-mcp
+        with:
+          harness-dir: harness
+          url: ${{ env.MCP_URL }}
+          audience: ${{ env.MCP_AUDIENCE }}
+          log-dir: ${{ runner.temp }}/mcp
+          required-tools: github_commit_status_request
+          recommended-tools: ""
+          read-token-env: ""
+
+      - name: Request
+        env:
+          LOCAL_URL: ${{ steps.mcp.outputs.local-url }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          args=(--repo harness)
+          [ "$FORCE" = true ] && args+=(--force)
+          python3 harness/.github/scripts/request_manual_approval.py "${args[@]}" send \
+            --payload request/payload.json --url "$LOCAL_URL" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
