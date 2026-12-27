@@ -1,0 +1,144 @@
+[
+  {
+    "toBeModelId": "tbm_kubernetes-dashboard-docs-impl",
+    "status": "succeeded",
+    "createdAt": "2026-11-04T15:03:35Z",
+    "trigger": {
+      "detectedAt": "2026-11-04T15:03:35Z",
+      "asIs": {
+        "previousVersion": null,
+        "currentVersion": "main.go:481d54f5f18ea9711622ce20fb971817f9996774 handlers:9f56c3e0d190530cc62bd2dd1d0fb73b7e5f1da0 internal:45c78077945f3f08bcd05111c4a2dfcb71feb941 frontend:4f7bd32dbb656d8022c7884f30e94d58891689c7"
+      },
+      "toBe": {
+        "previousVersion": null,
+        "currentVersion": "cac4074c0dbba885db4387affc3dbd63852b9010"
+      }
+    },
+    "id": "rct_20261104-0001",
+    "stateSummary": {
+      "asIs": "- 관측: dlddu/kubernetes-dashboard main @ f3f2db1 (2026-11-04). 구현 경로 해시 main.go:481d54f handlers:9f56c3e internal:45c78077 frontend:4f7bd32 (최초 관측, previousVersion=null).\n- 구현 코드(main.go/handlers/frontend)의 마지막 변경은 2026-07-06(#206). 이후 변경은 docs·e2e·policy 쪽뿐.\n- main.go 라우트: /api/{livez,readyz,namespaces,overview,nodes,pods/unhealthy,pods/all,pods/cleanup,pods/logs|exec|debug/,deployments,secrets,configmaps,argo/workflow-templates,argo/workflows,fluxcd/kustomizations|gitrepositories,external-secrets}. 프론트 api 클라이언트도 동일 경로 사용. /debug 라우트(ENG-001) 존재. 탭 컴포넌트 9개 + 폴링 훅 존재.",
+      "toBe": "- 관측: docs/product 트리 해시 cac4074 (최초 관측, previousVersion=null). PRD 10개/AC 53개/테스트 문서 10개/시나리오 54개, eng-notes ENG-001, doc-tracker는 AC 53 전부 연결·시나리오 54↔e2e 54, 구현 대기 0으로 집계.\n- docs/product 마지막 변경 2026-09-09(#217).",
+      "gap": "AC 구현 수준: 라우트·컴포넌트 표면 점검 결과 미구현으로 보이는 AC는 발견되지 않았다(AC 단위 동작 전수 검증은 계획 단계로 넘김). 유의미한 불일치 2건(판정 기준 2): (1) prd-pods.md AC·test-pods.md는 GET /api/pods?ns= 를 기술하나 실제 엔드포인트는 /api/pods/unhealthy(및 /all); (2) prd-argo.md는 GET /api/argo/templates 를 기술하나 실제는 /api/argo/workflow-templates. 문서가 SSOT인 만큼 정의상 drift이며, 기본 방향상 코드 경로 변경보다 문서 경로 정정(의도된 동작=현 구현)이 자연스럽고 MA1에 따라 수동 승인 대상. doc-tracker는 AR4/FX6 폴링 직접 검증 보강 권장만 남아 있어 구현 gap은 아님(e2e 모델 몫).",
+      "summarizedAt": "2026-11-04T15:04:18Z"
+    },
+    "assessment": {
+      "reason": "문서-구현 엔드포인트 경로 불일치 2건이 실재하고 자동 해소될 성격이 아니라 작업 필요로 판정. 규모는 작은 문서 정정이며 미구현 AC는 표면 점검에서 발견되지 않음. 계획 단계에서 AC별 동작 전수 확인과 문서 정정 vs 코드 변경 방향 결정을 수행할 것.",
+      "assessedAt": "2026-11-04T15:04:18Z"
+    },
+    "attempts": [
+      {
+        "plan": {
+          "summary": "문서가 SSOT이나 두 경로 불일치는 문서 오기 성격(프런트·라우트·AC 의미가 모두 현 구현과 일치)이라, 코드 별칭을 추가하지 않고 prd-pods.md/test-pods.md/prd-argo.md의 엔드포인트 경로를 구현에 맞춰 정정한다. 범위(완료 기준): stateSummary.gap의 불일치 2건(pods 목록 경로, argo 템플릿 경로)이 문서와 구현에서 일치하는 것. 범위 밖: AC별 동작 전수 검증 및 doc-tracker 보강 권장(후속 재감지). 사람 소유 결정(제품 문서 변경)이라 제안 PR이며 MA1(prd-*/test-*)에 닿아 판정기가 status를 붙이지 않고 사람 수동 승인으로 머지된다(base 판정기에 3개 경로를 넣어 MA1 접촉 확인, 정책 변경 불필요).",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "dlddu/kubernetes-dashboard PR #223 확인: prd-pods.md AC1과 test-pods.md 시나리오2의 `GET /api/pods?ns=`를 `/api/pods/all?ns=`로, prd-argo.md AC1의 `/api/argo/templates?ns=`를 `/api/argo/workflow-templates?ns=`로 정정(3줄)",
+              "expectedOutcome": "diff가 문서 3파일 3줄뿐이고 코드 변경 없음"
+            },
+            {
+              "seq": 2,
+              "action": "사람 수동 승인(review/manual-approval status) 후 PR 머지",
+              "expectedOutcome": "main에 반영되고 docs/product 트리 해시가 바뀜"
+            },
+            {
+              "seq": 3,
+              "action": "머지 후 docs/product에서 `/api/pods?`·`/api/argo/templates?` 잔존 여부 grep, main.go 라우트와 대조",
+              "expectedOutcome": "잔존 0건(프런트 라우트 /argo/templates/:name은 해당 없음), 문서 경로 전부가 main.go 라우트에 존재"
+            }
+          ],
+          "plannedAt": "2026-11-04T15:20:00Z",
+          "executionGuide": "## 순서\n1. PR #223에 `review/manual-approval`(사람 승인)이 붙은 것을 확인 — 이 승인이 제품 결정(문서를 구현에 맞춤)이다. 승인 전 머지 금지, 우회(bypass/관리자 머지) 금지.\n2. 머지(단일 단계, 병렬 없음).\n3. 검증.\n\n## 검증 방법\n- `git grep -nE '/api/pods\\?|/api/argo/templates\\?' -- docs/product` → 결과 없음(doc-tracker 이력 행 제외 확인).\n- 문서의 `/api/pods/all`·`/api/argo/workflow-templates`가 `main.go` HandleFunc에 있는지 대조.\n- 범위 기준 수렴: 불일치 2건 해소 시 succeeded. 머지로 to-be 버전(docs/product 트리 해시)이 바뀌어 재감지가 돌며, 그때 AC 전수 검증 등 잔여는 새 task로 이어진다.\n\n## 범위 밖(후속)\n- AC별 동작 전수 검증, doc-tracker AR4/FX6 폴링 보강 권장(e2e 모델 몫).\n\n## 주의사항\n- 문서만 변경, 런타임 영향 없음. 롤백은 PR revert(역시 MA1 대상).\n- 사람이 거부하면 review_rejected로 돌아오므로 review.comment를 읽고 코드 별칭 추가 안으로 재계획.\n- PR에 새 푸시가 있으면 head가 바뀌어 승인이 무효가 되니, 승인 sha가 현재 head와 같은지 확인."
+        },
+        "preparation": {
+          "repository": "dlddu/kubernetes-dashboard",
+          "branch": "reconcile/rct_20261104-0001-docs-impl-endpoint-paths",
+          "pullRequestUrl": "https://github.com/dlddu/kubernetes-dashboard/pull/223",
+          "preparedAt": "2026-11-04T15:24:00Z",
+          "notes": "제안 PR(제목 '제안:'). MA1로 사람 수동 승인 필요. 대안(코드 별칭 추가)은 PR 본문에 기재."
+        },
+        "review": {
+          "status": "approved",
+          "reviewedAt": "2026-11-04T16:30:00Z",
+          "reason": "문서 3파일 3줄(엔드포인트 경로 정정)뿐이며 코드·런타임 영향이 없는 low 위험 변경. PR #223은 열려 있고 main(f3f2db1) 대비 1커밋 ahead·behind 0으로 충돌 없으며, 정정된 /api/pods/all·/api/argo/workflow-templates가 main.go 라우트에 실제 존재해 gap을 해소한다. 롤백은 PR revert로 가능하고 검증(grep·라우트 대조)이 명시돼 있어 승인. 단 대상 레포 required status review/manual-approval이 PR head에 아직 없어(커밋 status 없음, pending) 사람 승인이 필요하다.",
+          "manualApproval": {
+            "sha": "e8ff6a2c5e4e14ea46e352230ed17e08d8e1b65c",
+            "context": "review/manual-approval"
+          }
+        },
+        "execution": {
+          "status": "succeeded",
+          "startedAt": "2026-11-04T23:27:00Z",
+          "finishedAt": "2026-11-04T23:27:00Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:27:00Z",
+              "finishedAt": "2026-11-04T23:27:00Z",
+              "log": "PR #223 open, head e8ff6a2 == manualApproval.sha; 문서 3파일 3줄 변경 확인"
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:27:00Z",
+              "finishedAt": "2026-11-04T23:27:00Z",
+              "log": "review/manual-approval=success 재확인 후 sha 고정 squash 머지 -> 7246d28"
+            },
+            {
+              "stepSeq": 3,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:27:02Z",
+              "finishedAt": "2026-11-04T23:27:02Z",
+              "log": "검증 grep/라우트 대조 완료"
+            }
+          ]
+        },
+        "verification": {
+          "status": "passed",
+          "verifiedAt": "2026-11-04T23:27:02Z",
+          "checks": [
+            {
+              "name": "stale-path-grep",
+              "status": "passed",
+              "detail": "머지 커밋 7246d28의 prd-pods/test-pods/prd-argo에 /api/pods? · /api/argo/templates? 잔존 0건"
+            },
+            {
+              "name": "route-match",
+              "status": "passed",
+              "detail": "문서의 /api/pods/all, /api/argo/workflow-templates가 main.go HandleFunc(37, 48행)에 존재"
+            },
+            {
+              "name": "residual-gap-info",
+              "status": "passed",
+              "detail": "정보성: AC별 동작 전수 검증·doc-tracker AR4/FX6 보강은 범위 밖, 재감지가 이어받음"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "toBeModelId": "tbm_kubernetes-dashboard-docs-impl",
+    "status": "no_action_needed",
+    "createdAt": "2026-11-04T23:40:03Z",
+    "trigger": {
+      "detectedAt": "2026-11-04T23:40:03Z",
+      "toBe": {
+        "previousVersion": "cac4074c0dbba885db4387affc3dbd63852b9010",
+        "currentVersion": "fb425b7e11ae88a1314150d02f3fc0d2279e599d"
+      }
+    },
+    "id": "rct_20261104-0002",
+    "stateSummary": {
+      "asIs": "- 관측: dlddu/kubernetes-dashboard main @ 26b2b51. 구현 경로 해시(main.go 481d54f / handlers 9f56c3e / internal 45c7807 / frontend 4f7bd32)가 이전 관측과 동일 — 구현 코드 변경 없음. main.go에 /api/pods/all, /api/argo/workflow-templates 라우트 존재.",
+      "toBe": "- 관측: docs/product 트리 cac4074 → fb425b7. 유일한 변경은 PR #223(7246d28, 2026-11-04): prd-pods.md AC1·test-pods.md 시나리오2의 GET /api/pods?ns= → /api/pods/all?ns=, prd-argo.md AC1의 /api/argo/templates?ns= → /api/argo/workflow-templates?ns= (3파일 3줄).",
+      "gap": "to-be 변화는 rct_20261104-0001이 계획한 경로 불일치 2건의 문서 정정 머지 그 자체다. 정정 후 docs/product에 /api/pods?·/api/argo/templates? 잔존 0건이고 정정된 경로가 모두 main.go 라우트에 존재해 해당 불일치 2건은 해소됐다. 신규 AC·PRD 추가/삭제 없음, 구현 변경 없음 → 새 유의미 gap 없음(표면 점검상 미구현 AC 미발견).",
+      "summarizedAt": "2026-11-04T23:40:19Z"
+    },
+    "assessment": {
+      "reason": "to-be 변경은 직전 task(rct_20261104-0001)가 계획·승인·머지한 문서 경로 정정(PR #223) 결과이며 구현은 불변. 정정으로 불일치 2건이 해소돼 새 유의미 gap이 없고 자동 해소 대기 사유도 없어 작업 불필요로 판정.",
+      "assessedAt": "2026-11-04T23:40:19Z"
+    }
+  }
+]
