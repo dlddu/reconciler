@@ -52,6 +52,29 @@ class Stale(DbError):
     """다른 워커가 같은 레코드를 먼저 바꿨다."""
 
 
+class Transient(DbError):
+    """연결이 잠깐 끊겼다(게이트웨이 502·503·504, 연결 끊김). 같은 요청을 다시 보내면 된다."""
+
+
+# 운영에서 homelab-k3s-mcp 앞단이 가끔 502를 돌려준다(2026-12 실측: 약 460회 중 12회). 응답이 없으면 적용 여부를 모르므로
+# 읽기만 그대로 다시 보내고, 쓰기는 write_rows가 write_id로 적용 여부를 확인한 뒤에만 다시 보낸다.
+TRANSIENT_MARKS = ("HTTP 502", "HTTP 503", "HTTP 504", "Remote end closed", "UNEXPECTED_EOF", "Connection reset",
+                   "Connection refused", "timed out", "Bad Gateway", "status 503")
+RETRY_DELAYS = (2, 5, 10)
+
+
+def retrying(call):
+    """Transient면 RETRY_DELAYS만큼 쉬며 다시 부른다."""
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            return call()
+        except Transient as exc:
+            if delay is None:
+                raise
+            print(f"::warning::DB 연결이 잠깐 끊김 — {delay}초 뒤 다시 시도: {str(exc)[:200]}", file=sys.stderr)
+            time.sleep(delay)
+
+
 # ── 전송 ─────────────────────────────────────────────────────────────────────
 
 
@@ -91,10 +114,10 @@ class HttpTransport:
         except urllib.error.HTTPError as exc:
             raise classify(f"HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:500]}") from exc
         except OSError as exc:
-            raise DbError(f"{op}: {exc}") from exc
+            raise Transient(f"{op}: {exc}") from exc
 
     def query(self, sql, params=()):
-        out = self._post("_query", {"sql": sql, "params": list(params), "max_rows": 10000})
+        out = retrying(lambda: self._post("_query", {"sql": sql, "params": list(params), "max_rows": 10000}))
         return out["rows"], out["truncated"]
 
     def execute(self, sql, params=None):
@@ -109,21 +132,25 @@ class McpTransport:
         import mcp_call
         self.error, self.database = mcp_call.McpError, database
         self.client = mcp_call.McpClient(url)
-        try:
-            self.client.initialize()
-        except (mcp_call.McpError, OSError, ValueError) as exc:
-            raise DbError(f"MCP 연결 실패: {exc}") from exc
+        def initialize():
+            try:
+                self.client.initialize()
+            except (mcp_call.McpError, OSError, ValueError) as exc:
+                raise classify(f"MCP 연결 실패: {exc}") from exc
+        retrying(initialize)
 
     def _call(self, tool, args):
         try:
             return json.loads(self.client.call_tool(tool, {"database": self.database, **args}))
         except self.error as exc:
             raise classify(str(exc)) from exc
-        except (OSError, ValueError) as exc:
+        except OSError as exc:
+            raise Transient(f"{tool}: {exc}") from exc
+        except ValueError as exc:
             raise DbError(f"{tool}: {exc}") from exc
 
     def query(self, sql, params=()):
-        out = self._call("db_query", {"sql": sql, "params": list(params), "max_rows": 10000})
+        out = retrying(lambda: self._call("db_query", {"sql": sql, "params": list(params), "max_rows": 10000}))
         return out["rows"], out["truncated"]
 
     def execute(self, sql, params=None):
@@ -131,7 +158,9 @@ class McpTransport:
 
 
 def classify(text: str) -> DbError:
-    return Stale(text) if "stale: base_rev" in text else DbError(text)
+    if "stale: base_rev" in text:
+        return Stale(text)
+    return Transient(text) if any(mark in text for mark in TRANSIENT_MARKS) else DbError(text)
 
 
 def connect(spec: str):
@@ -300,19 +329,32 @@ def insert_sql(n: int) -> str:
 
 
 def write_rows(db, rows: list[dict]) -> None:
-    """한 문장으로 쓴다(전부 아니면 전무). 응답을 잃었으면 write_id로 적용 여부를 되묻는다."""
+    """한 문장으로 쓴다(전부 아니면 전무). 응답을 잃었으면 write_id로 적용 여부를 되묻는다.
+
+    연결이 잠깐 끊긴 것이면, 적용되지 않았음을 확인한 뒤에만 다시 보낸다 — 이미 적용된 쓰기를 다시 보내면
+    자기 자신과 경쟁해 stale로 거절된다."""
     params = [r.get(c) for r in rows for c in COLUMNS]
-    try:
-        db.execute(insert_sql(len(rows)), params)
-    except DbError as exc:
-        last = rows[-1]
+    last = rows[-1]
+
+    def written() -> bool:
+        found, _ = db.query("SELECT count(*) FROM change WHERE write_id = ? AND kind = ? AND model_id = ? AND record_id = ?",
+                            [last["write_id"], last["kind"], last["model_id"], last["record_id"]])
+        return bool(found[0][0])
+
+    for delay in (*RETRY_DELAYS, None):
         try:
-            found, _ = db.query("SELECT count(*) FROM change WHERE write_id = ? AND kind = ? AND model_id = ? AND record_id = ?",
-                                [last["write_id"], last["kind"], last["model_id"], last["record_id"]])
-        except DbError:
-            raise exc from None
-        if not found[0][0]:
-            raise
+            db.execute(insert_sql(len(rows)), params)
+            return
+        except DbError as exc:
+            try:
+                if written():
+                    return
+            except DbError:
+                raise exc from None
+            if not isinstance(exc, Transient) or delay is None:
+                raise
+            print(f"::warning::DB 쓰기 응답을 잃음(적용 안 됨 확인) — {delay}초 뒤 다시 보냄: {str(exc)[:200]}", file=sys.stderr)
+            time.sleep(delay)
 
 
 def load_state(db, base: Path | None):

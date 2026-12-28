@@ -79,6 +79,9 @@ class DbCase(unittest.TestCase):
         return git(work, "push", "origin", "main", check=False)
 
     def row(self, mid, tid):
+        return self.row_(mid, tid)
+
+    def row_(self, mid, tid):
         rows = self.db.query("SELECT rev, status, doc FROM task WHERE model_id = ? AND id = ?", [mid, tid])[0]
         return rows[0] if rows else None
 
@@ -144,6 +147,74 @@ class SchemaTest(DbCase):
                "doc": rdb.compact(task("tbm_a", "rct_20261101-0001", "planning")), "message": "m", "actor": "a"}
         rdb.write_rows(Flaky(), [row])
         self.assertEqual(self.row("tbm_a", "rct_20261101-0001")[1], "planning")
+
+
+class TransientTest(DbCase):
+    """게이트웨이 502 같은 일시 오류: 읽기는 다시 보내고, 쓰기는 적용 여부를 확인한 뒤에만 다시 보낸다."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, rdb, "RETRY_DELAYS", rdb.RETRY_DELAYS)
+        rdb.RETRY_DELAYS = (0, 0)
+
+    def flaky(self, fail_query=0, fail_exec=0, applied=False):
+        db, calls = self.db, {"query": fail_query, "exec": fail_exec, "sent": 0}
+
+        class Flaky:
+            def query(_, sql, params=()):
+                if calls["query"]:
+                    calls["query"] -= 1
+                    raise rdb.classify("HTTP 502 from MCP: upstream request failed: Remote end closed")
+                return db.query(sql, params)
+
+            def execute(_, sql, params=None):
+                calls["sent"] += 1
+                if calls["exec"]:
+                    calls["exec"] -= 1
+                    if applied:
+                        db.execute(sql, params)
+                    raise rdb.classify("HTTP 502 from MCP: [SSL: UNEXPECTED_EOF_WHILE_READING]")
+                db.execute(sql, params)
+        return Flaky(), calls
+
+    def row(self, base=1, write_id="w"):
+        return {"write_id": write_id, "kind": "task", "model_id": "tbm_a", "record_id": "rct_20261101-0001",
+                "base_rev": base, "doc": rdb.compact(task("tbm_a", "rct_20261101-0001", "planning")),
+                "message": "m", "actor": "a"}
+
+    def test_classify(self):
+        self.assertIsInstance(rdb.classify("HTTP 502 from MCP: x"), rdb.Transient)
+        self.assertIsInstance(rdb.classify("stale: base_rev is not the current rev"), rdb.Stale)
+        self.assertNotIsInstance(rdb.classify("db_exec: sql_exception: no such table"), rdb.Transient)
+
+    def test_query_is_retried(self):
+        flaky, _ = self.flaky(fail_query=2)
+        self.assertEqual(rdb.retrying(lambda: flaky.query("SELECT 1"))[0], [[1]])
+
+    def test_lost_write_is_resent_once_confirmed_not_applied(self):
+        flaky, calls = self.flaky(fail_exec=2)
+        rdb.write_rows(flaky, [self.row()])
+        self.assertEqual((calls["sent"], self.row_of()), (3, [2, "planning"]))
+
+    def test_applied_write_is_not_resent(self):
+        flaky, calls = self.flaky(fail_exec=1, applied=True)
+        rdb.write_rows(flaky, [self.row()])
+        self.assertEqual((calls["sent"], self.row_of()), (1, [2, "planning"]))
+
+    def test_gives_up_after_retries(self):
+        flaky, calls = self.flaky(fail_exec=9)
+        with self.assertRaises(rdb.Transient):
+            rdb.write_rows(flaky, [self.row()])
+        self.assertEqual((calls["sent"], self.row_of()), (3, [1, "action_required"]))
+
+    def test_real_conflict_is_not_retried(self):
+        flaky, calls = self.flaky()
+        with self.assertRaises(rdb.Stale):
+            rdb.write_rows(flaky, [self.row(base=7)])
+        self.assertEqual(calls["sent"], 1)
+
+    def row_of(self):
+        return self.row_("tbm_a", "rct_20261101-0001")[:2]
 
 
 class RoundTripTest(DbCase):
