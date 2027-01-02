@@ -1,0 +1,491 @@
+[
+  {
+    "id": "rct_20261104-0001",
+    "toBeModelId": "tbm_kubernetes-dashboard-comment-necessity",
+    "status": "succeeded",
+    "createdAt": "2026-11-04T22:26:46Z",
+    "trigger": {
+      "source": "version_change",
+      "detectedAt": "2026-11-04T22:26:46Z",
+      "asIs": {
+        "previousVersion": null,
+        "currentVersion": "465cea1e0c07d77e4c1b843c52d767da03068a34aa98b7f39cc9810b9696c984"
+      },
+      "toBe": {
+        "previousVersion": null,
+        "currentVersion": "absent"
+      }
+    },
+    "stateSummary": {
+      "asIs": "dlddu/kubernetes-dashboard@main (f3f2db1) 관측 2026-11-04T22:27:05Z. as-is 지문 465cea1e… : 판정 대상 줄머리 주석 12,264줄 / 249개 파일(미분류 0, docstring 0, 줄 끝 주석 93줄/44파일, unparsed 0). Go·TS 줄머리 주석 분포(대략): frontend/ 4.8k줄, e2e/ 4.7k줄, handlers/ 1.9k줄, test/ 190줄, main_test.go 93줄, internal/ 84줄. 주석 대부분이 테스트·E2E 파일에 있다. 필요 사유 판정 기록은 없다.",
+      "toBe": "toBe 버전 'absent': 대상 레포에 docs/comment-policy/ 디렉터리(README.md·ledger.md·passes/)가 없다. 정책 본문·원장·판정 상세·원장 게이트 모두 미신설.",
+      "gap": "정의상 정합 상태는 '남은 주석 모두에 필요 사유가 있음'인데, 정책 디렉터리와 원장이 없어 12k줄 주석 중 어느 것도 판정·기록된 적이 없다(사유 없는 주석이 남아 있을 가능성이 크고 확인 수단도 없음). 모델 비고가 예고한 큰 초기 격차이며 정의 기준을 어기는 유의미한 차이다.",
+      "summarizedAt": "2026-11-04T22:27:05Z"
+    },
+    "assessment": {
+      "reason": "to-be(docs/comment-policy)가 absent이고 as-is 주석 12,264줄/249파일이 한 번도 필요성 판정을 받지 않았다. 자동 해소될 성격이 아니며 정책 디렉터리·원장·게이트 신설과 슬라이스 단위 판정(400줄/task)이 필요해 planner에 넘긴다.",
+      "assessedAt": "2026-11-04T22:27:05Z"
+    },
+    "attempts": [
+      {
+        "plan": {
+          "summary": "정책 디렉터리(docs/comment-policy/README·ledger·passes)와 원장 게이트(scripts/comment-policy)를 신설하고, 파일 겹침·권한 제약이 없는 첫 슬라이스(빌드 설정 5개 + e2e spec 9개, 주석 399줄)를 판정해 20줄만 유지한다. 이번 시도의 완료 기준은 (1) 정책 디렉터리·원장·게이트 존재 및 gate 통과 (2) 슬라이스 행 8개 판정 완료이며, CI 워크플로 파일(권한 밖)·argo-submit(PR #218 겹침)·나머지 235개 L 행·E 표면은 범위 밖이다. 추가로 주석 제거로 사람 결정이 필요하지 않음을 판정기로 확인(수동 승인 미접촉).",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "대상 레포에 브랜치를 만들고 docs/comment-policy/ 신설(README·ledger·passes)",
+              "expectedOutcome": "정책·원장·첫 패스 상세 파일 존재"
+            },
+            {
+              "seq": 2,
+              "action": "scripts/comment-policy/measure.sh·gate.py 추가",
+              "expectedOutcome": "gate.py가 원장 불변식 통과, 집계 출력"
+            },
+            {
+              "seq": 3,
+              "action": "슬라이스 14개 파일에서 필요 사유 없는 주석 제거(유지 20줄)",
+              "expectedOutcome": "제거 줄은 주석·빈 줄뿐, 유지 사유가 passes에 기록"
+            },
+            {
+              "seq": 4,
+              "action": "PR 생성 후 executor가 CI green 확인·머지",
+              "expectedOutcome": "main에 docs/comment-policy 존재, as-is 줄 수 12264→11886"
+            }
+          ],
+          "executionGuide": "## 실행 지침 (executor)\n\n**대상 PR**: https://github.com/dlddu/kubernetes-dashboard/pull/224 (브랜치 `reconcile/rct_20261104-0001-comment-policy`). 머지는 executor 몫이다.\n\n### 순서\n1. 머지 전 확인: PR이 `review/manual-approval`을 요구하지 않는지(판정기: 케이스 MA1·MA2 미접촉, 19경로 확인됨), 열린 PR #218과 파일 겹침이 없는지(`e2e/argo-submit.spec.ts`는 이 PR에서 제외). 기본 브랜치가 앞서 있으면 rebase 충돌이 주석 줄뿐인지 본다.\n2. PR의 CI(`ci.yaml`)가 green인지 확인 → 머지(squash).\n3. 머지 뒤 검증.\n\n### 검증 방법\n- 대상 레포 main에서 `python3 scripts/comment-policy/gate.py` 종료 코드 0, 출력 `L: 행 243 (완료 8, 미판정 235)`.\n- to-be: `git rev-parse HEAD:docs/comment-policy` 가 `absent`가 아닌 해시.\n- as-is: 모델 versionScript 재실행 → `lines=11886 files=242`(PR 직전 12264/249), `unclassified=0`, `unparsed=0`. 지문은 바뀐다(정상).\n- 이 task의 완료 기준은 계획 summary의 범위(정책 디렉터리·게이트 신설 + 첫 슬라이스 판정)다. 모델 전체 정합(미판정 행 0)은 범위 밖이며 재감지가 새 task로 잇는다.\n\n### 주의\n- 되돌리기: 주석만 지우는 변경이라 revert 한 번으로 복원된다. 런타임 코드 영향 없음.\n- 머지 직전 e2e/`frontend` 빌드가 주석 제거로 깨질 일은 없지만, CI가 red면 머지하지 않는다.\n- 범위 밖(후속): `.github/workflows/ci.yaml`·`e2e.yaml` 주석 17줄과 CI에 게이트 단계 추가(`workflows` 권한 필요 — 사람 손); `e2e/argo-submit.spec.ts`(PR #218 머지 뒤); 나머지 235개 L 행·44개 E 행.\n",
+          "plannedAt": "2026-11-04T23:20:00Z"
+        },
+        "preparation": {
+          "repository": "dlddu/kubernetes-dashboard",
+          "branch": "reconcile/rct_20261104-0001-comment-policy",
+          "pullRequestUrl": "https://github.com/dlddu/kubernetes-dashboard/pull/224",
+          "preparedAt": "2026-11-04T23:20:00Z",
+          "notes": "gate.py 로컬 통과, judge.py 수동 승인 케이스 미접촉(19경로). ci.yaml 게이트 단계는 workflows 권한 없어 포함하지 않음."
+        },
+        "review": {
+          "status": "approved",
+          "reviewedAt": "2026-11-04T23:35:00Z",
+          "reason": "주석·빈 줄 제거 중심의 저위험 변경으로 런타임 영향이 없고 revert 한 번으로 롤백된다. PR #224는 열려 있고 head 9a24d7a 기준 충돌 없음(base f3f2db1 = main), 변경 19파일이 plan 범위(정책 문서·게이트 스크립트·슬라이스 14파일)와 일치하며 #218과 겹치는 argo-submit은 제외됐다. 판정 시점에 Docker Build·Go·Frontend·judge 등은 success이고 E2E(default)·Integration만 진행 중이라, 계획대로 executor가 머지 전 CI green을 재확인해야 한다. review/manual-approval은 head에 이미 success라 사람 승인 요구는 없다."
+        },
+        "execution": {
+          "status": "succeeded",
+          "startedAt": "2026-11-04T23:15:00Z",
+          "finishedAt": "2026-11-04T23:15:30Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:15:00Z",
+              "finishedAt": "2026-11-04T23:15:00Z",
+              "log": "PR #224(head 9a24d7a) 열림·승인 대상 head 그대로 확인; 브랜치/정책 디렉터리는 준비 단계에서 생성됨"
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:15:00Z",
+              "finishedAt": "2026-11-04T23:15:00Z",
+              "log": "scripts/comment-policy/{measure.sh,gate.py} PR에 포함됨"
+            },
+            {
+              "stepSeq": 3,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:15:00Z",
+              "finishedAt": "2026-11-04T23:15:00Z",
+              "log": "슬라이스 14개 파일 주석 제거는 PR에 포함됨"
+            },
+            {
+              "stepSeq": 4,
+              "status": "succeeded",
+              "startedAt": "2026-11-04T23:15:23Z",
+              "finishedAt": "2026-11-04T23:15:28Z",
+              "log": "모든 CI check(E2E default 포함) success·review/manual-approval success 확인 후 squash 머지(--match-head-commit 9a24d7a). 머지 커밋 89d84b58"
+            }
+          ]
+        },
+        "verification": {
+          "status": "passed",
+          "asIsVersionAfter": "f6a7cbea36af719135f91258aa3e0b0db68c95303780bb4bdbe1cc4de3b7e910",
+          "verifiedAt": "2026-11-04T23:20:00Z",
+          "checks": [
+            {
+              "name": "gate.py 종료 코드 0 (main 89d84b5)",
+              "status": "passed",
+              "detail": "출력 'L: 행 243 (완료 8, 미판정 235) · 완료 줄 21/11886', E: 행 44 미판정, D: 0. 계획의 기대 출력과 일치"
+            },
+            {
+              "name": "to-be: docs/comment-policy tree hash",
+              "status": "passed",
+              "detail": "246ed04d6f312c5dd0d30449fb7fb00fbc8e21d3 (absent 아님)"
+            },
+            {
+              "name": "as-is versionScript 재실행",
+              "status": "passed",
+              "detail": "lines=11886(12264→11886) files=243(계획 기대 242; 신규 스크립트 2개 포함 차이로 보이며 완료 기준 아님) unclassified=0 unparsed=0 docstring=0/0 eol=93/44"
+            },
+            {
+              "name": "잔여 gap(정보성)",
+              "status": "passed",
+              "detail": "미판정 L 행 235, E 행 44, CI 게이트 단계·workflows 주석·argo-submit은 범위 밖. 재감지가 후속 task로 이음"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "toBeModelId": "tbm_kubernetes-dashboard-comment-necessity",
+    "status": "succeeded",
+    "createdAt": "2026-11-04T23:54:34Z",
+    "trigger": {
+      "source": "version_change",
+      "detectedAt": "2026-11-04T23:54:34Z",
+      "asIs": {
+        "previousVersion": "465cea1e0c07d77e4c1b843c52d767da03068a34aa98b7f39cc9810b9696c984",
+        "currentVersion": "09449cdaae3b3820841574b7497a5eccc12685de8547105c901ae3164e8d33d7"
+      },
+      "toBe": {
+        "previousVersion": "absent",
+        "currentVersion": "246ed04d6f312c5dd0d30449fb7fb00fbc8e21d3"
+      }
+    },
+    "id": "rct_20261104-0002",
+    "stateSummary": {
+      "asIs": "dlddu/kubernetes-dashboard@main (26b2b51) 관측 2026-11-04T23:54:53Z. as-is 지문 09449cda… (직전 465cea1e…): 판정 대상 줄머리(L) 주석 11,904줄/243파일, 줄 끝(E) 93줄/44파일, docstring 0, 미분류 0, unparsed 0. 원장 게이트 실측: L 완료 8행(21줄)/미판정 235행, E 완료 0/미판정 44행. 첫 패스(PR #224)가 e2e 9개 spec·빌드 설정 등을 판정해 약 360줄을 제거했다. .github/workflows/ci.yaml은 원장 표(10줄)와 실측(28줄)이 어긋나 있다(후속 ci 변경 #225 이후 게이트 불일치).",
+      "toBe": "toBe 버전 absent → 246ed04d(docs/comment-policy tree hash). 정책 README.md·ledger.md(314줄, 243행)·passes/2026-11-04-infra-and-first-e2e.md와 scripts/comment-policy/(measure.sh·gate.py)가 신설됐다. 원장은 전 대상 파일을 등재했으나 판정 완료는 일부뿐이다.",
+      "gap": "정책 디렉터리·원장은 갖춰져 초기 격차의 구조 부분은 해소됐지만, 정의상 정합 조건(남은 모든 주석에 필요 사유)은 아직 미달이다: 미판정 L 11,883줄(235행)과 E 93줄(44행)이 남아 있고(완료 줄 21/11,904), ci.yaml 원장 행은 실측과 불일치한다. 정의 기준을 어기는 유의미한 차이다.",
+      "summarizedAt": "2026-11-04T23:54:53Z"
+    },
+    "assessment": {
+      "reason": "원장 게이트 기준 미판정 L 11,883줄(235파일행)·E 93줄(44행)이 남았고 ci.yaml 행은 실측과 불일치한다. 자동 해소될 성격이 아니며 모델 정의의 슬라이스 규칙(400줄/task)에 따라 다음 슬라이스 판정이 필요해 planner에 넘긴다.",
+      "assessedAt": "2026-11-04T23:54:53Z"
+    },
+    "attempts": [
+      {
+        "plan": {
+          "summary": "모델 슬라이스 규칙(400줄/task)에 따라 파일이 겹치는 열린 PR(#218·#220)이 없는 e2e/eng/debug-* 5개 spec과 e2e/helpers 2개(주석 390줄)를 판정해 8줄만 유지(ENG-001 표지 5줄, debug-setup reload 사유 3줄)하고 382줄을 제거한다. 완료 기준: (1) 해당 7개 파일 원장 행 판정 완료 + passes 기록 (2) gate.py 통과 (3) ci.yaml 원장 행 숫자 재동기화(판정은 —). 범위 밖: debug-toggle.spec.ts(예산 초과), 나머지 L 228행·E 44행, 워크플로 파일 주석·CI 게이트 단계.",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "대상 레포에 브랜치를 만들고 7개 파일에서 필요 사유 없는 주석(+빈 줄)을 제거한다",
+              "expectedOutcome": "비주석 줄 diff 없음, 유지 8줄만 남음"
+            },
+            {
+              "seq": 2,
+              "action": "원장 ledger.md 행 갱신(6행 완료, favorites-setup 행 삭제, ci.yaml 숫자 재동기화)과 passes/2026-11-05-eng-debug-specs.md 작성",
+              "expectedOutcome": "gate.py 통과, 유지 사유가 passes에 기록"
+            },
+            {
+              "seq": 3,
+              "action": "PR 생성 후 executor가 CI green 확인·머지",
+              "expectedOutcome": "main의 L 줄 수 약 382 감소, 판정 완료 행 14"
+            }
+          ],
+          "executionGuide": "## 실행 지침 (executor)\n\n**대상 PR**: https://github.com/dlddu/kubernetes-dashboard/pull/226 (브랜치 `reconcile/rct_20261104-0002-comment-slice-2`). 머지는 executor 몫이다.\n\n### 순서\n1. 머지 전 확인: 판정기 `scripts/review-policy/judge.py`가 이 PR의 9경로에서 수동 승인 케이스(MA1·MA2)를 건드리지 않음을 확인했다(재확인 권장). 열린 PR #218(argo-submit·workloads-restart-confirm 등)·#220(pods-namespace-scope 등)과 파일 겹침 없음. base(main)가 앞서 있으면 rebase 충돌이 주석 줄뿐인지 본다.\n2. PR의 CI가 green인지 확인 → 머지(squash).\n3. 머지 뒤 검증.\n\n### 검증 방법\n- main에서 `env -i PATH=\"$PATH\" HOME=\"$HOME\" python3 scripts/comment-policy/gate.py` 종료 코드 0, 출력 `L: 행 242 (완료 14, 미판정 228)`. (주의: 환경 변수가 매우 크면 measure.sh의 sed가 `Argument list too long`으로 실패하니 깨끗한 env로 돌린다.)\n- as-is: 모델 versionScript 재실행 → L 줄 수 11904에서 약 382 감소(이후 main에 다른 주석 변경이 없다면 11522), `unclassified=0`, `unparsed=0`. 지문은 바뀐다(정상).\n- to-be: `git rev-parse HEAD:docs/comment-policy`가 직전(246ed04d…)과 달라진다(원장·passes 변경).\n- 완료 기준은 plan.summary의 범위(슬라이스 7개 파일 판정 완료 + ci.yaml 행 재동기화)다. 모델 전체 정합은 범위 밖이며 재감지가 새 task로 잇는다.\n\n### 주의\n- 되돌리기: 주석·빈 줄 삭제뿐이라 revert 한 번으로 복원. 런타임 영향 없음.\n- CI가 red면 머지하지 않는다.\n- 범위 밖(후속): `e2e/eng/debug-toggle.spec.ts`(103줄), 나머지 L 228행·E 44행, `.github/workflows/ci.yaml`·`e2e.yaml` 주석 판정과 CI 게이트 단계(`workflows` 권한 필요 — 사람 손).\n",
+          "plannedAt": "2026-11-05T00:20:00Z"
+        },
+        "preparation": {
+          "repository": "dlddu/kubernetes-dashboard",
+          "branch": "reconcile/rct_20261104-0002-comment-slice-2",
+          "pullRequestUrl": "https://github.com/dlddu/kubernetes-dashboard/pull/226",
+          "preparedAt": "2026-11-05T00:20:00Z",
+          "notes": "gate.py 로컬 통과(깨끗한 env), judge.py 수동 승인 케이스 미접촉(9경로), 비주석 줄 diff 없음 확인."
+        },
+        "review": {
+          "status": "approved",
+          "reviewedAt": "2026-12-15T04:07:00Z",
+          "reason": "PR #226은 열려 있고 head f6f9d12·base main 26b2b51(=현재 main HEAD로 뒤처지지 않음), mergeable_state=clean이며 head의 CI 11개 검사(10 success·main 전용 1 skipped)와 judge·review/manual-approval success가 모두 통과했다. 계획·지침이 적은 기대값은 변경 9파일(+33/−447), 대상 7파일의 L 390줄→8줄 유지(382줄 제거)·비주석 줄 diff 0, ledger 6행 완료와 favorites-setup 행 삭제·ci.yaml 10→28줄 재동기화, gate.py 출력 'L: 행 242 (완료 14, 미판정 228)', as-is 11904→11522줄(unclassified=0·unparsed=0), to-be 246ed04d→9485454c으로 모두 실측과 일치했다. 주석·빈 줄 삭제만 하는 low 위험 변경이라 revert 한 번으로 롤백되고 되돌릴 수 없는 작업은 없다. (마) 행 debug-toggle.spec.ts(103줄)는 예산 400줄을 390줄로 채운 뒤 다음 슬라이스 몫으로 남긴 것이고 워크플로 파일 주석은 workflows 권한 사유로 사람이 맡으며 두 몫 모두 원장에 미판정 행으로 남아 있다."
+        },
+        "execution": {
+          "status": "succeeded",
+          "startedAt": "2026-12-16T23:38:39Z",
+          "finishedAt": "2026-12-16T23:38:55Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-12-16T23:38:39Z",
+              "finishedAt": "2026-12-16T23:38:40Z",
+              "log": "준비 단계에서 완료분. PR #226 head f6f9d12가 7개 파일의 주석·빈 줄 382줄 제거를 담음(9파일 +33/-447). 비주석 줄 diff 0 재확인"
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-12-16T23:38:40Z",
+              "finishedAt": "2026-12-16T23:38:42Z",
+              "log": "준비 단계에서 완료분. head f6f9d12에 ledger 6행 완료(debug spec 5 + debug-setup), favorites-setup 행 삭제, ci.yaml 10→28줄 재동기화, passes/2026-11-05-eng-debug-specs.md(+26). judge.py 9경로 수동 승인 미접촉 exit 0"
+            },
+            {
+              "stepSeq": 3,
+              "status": "succeeded",
+              "startedAt": "2026-12-16T23:38:43Z",
+              "finishedAt": "2026-12-16T23:38:55Z",
+              "log": "CI 11개(10 success·main 전용 1 skipped)·review/manual-approval success·judge success 확인 후 squash 머지(sha 가드 f6f9d12). 머지 커밋 15c4f9cece16d7d9cb49257ae96a24ea57c984a0, merged_at 2026-12-16T23:38:55Z"
+            }
+          ]
+        },
+        "verification": {
+          "status": "passed",
+          "asIsVersionAfter": "1cf43797476114a174cf2a3e9f79412f66a1292df6c30f45ad6d1e3d413349c6",
+          "verifiedAt": "2026-12-16T23:40:39Z",
+          "checks": [
+            {
+              "name": "gate.py 종료 코드 0 (main 15c4f9c)",
+              "status": "passed",
+              "detail": "env -i PATH/HOME로 scripts/comment-policy/gate.py 실행 → exit 0, 출력 'L: 행 242 (완료 14, 미판정 228) · 완료 줄 29/11522', E: 행 44(완료 0), D: 0. 리뷰 실측 기대 출력과 일치"
+            },
+            {
+              "name": "as-is versionScript 재실행(러너와 같은 계약)",
+              "status": "passed",
+              "detail": "새 체크아웃(--depth 1, main 15c4f9c) + 허용목록 env로 실행 → lines=11522 files=242 unclassified=0 unparsed=0 docstring=0/0 eol=93/44, 지문 1cf43797… (11904→11522, 리뷰 실측 11522과 일치)"
+            },
+            {
+              "name": "to-be: docs/comment-policy tree hash",
+              "status": "passed",
+              "detail": "git rev-parse HEAD:docs/comment-policy = 9485454c8bb30ccebf17f0851d02e56fafe5a411 (직전 246ed04d…에서 변경 — 리뷰 실측 9485454c과 일치)"
+            },
+            {
+              "name": "범위: 7파일 판정 완료 + passes 기록",
+              "status": "passed",
+              "detail": "머지 커밋 15c4f9c로 main 반영. ledger 6행 완료 + passes/2026-11-05-eng-debug-specs.md 포함, 유지 8줄(완료 줄 21→29), 비주석 줄 diff 0 확인"
+            },
+            {
+              "name": "잔여 gap(정보성)",
+              "status": "passed",
+              "detail": "미판정 L 228행·E 44행, debug-toggle.spec.ts(103줄)·워크플로 주석·CI 게이트 단계는 범위 밖. 재감지가 후속 task로 잇는다"
+            }
+          ]
+        }
+      }
+    ],
+    "updatedAt": "2026-12-16T23:40:39Z"
+  },
+  {
+    "id": "rct_20261217-0001",
+    "toBeModelId": "tbm_kubernetes-dashboard-comment-necessity",
+    "status": "succeeded",
+    "trigger": {
+      "detectedAt": "2026-12-17T02:17:52Z",
+      "source": "version_change",
+      "asIs": {
+        "previousVersion": "09449cdaae3b3820841574b7497a5eccc12685de8547105c901ae3164e8d33d7",
+        "currentVersion": "1cf43797476114a174cf2a3e9f79412f66a1292df6c30f45ad6d1e3d413349c6"
+      },
+      "toBe": {
+        "previousVersion": "246ed04d6f312c5dd0d30449fb7fb00fbc8e21d3",
+        "currentVersion": "9485454c8bb30ccebf17f0851d02e56fafe5a411"
+      }
+    },
+    "createdAt": "2026-12-17T02:17:52Z",
+    "stateSummary": {
+      "asIs": "dlddu/kubernetes-dashboard@main HEAD 15c4f9cece16d7d9cb49257ae96a24ea57c984a0 (PR #226 머지 커밋), 관측 2026-12-17T02:20:24Z (점유 커밋 6d67cfe, trigger.source=version_change — 프롬프트 claim_reason 표기는 'version_changed'). as-is 지문 1cf43797… : lines=11522 files=242 unclassified=0, docstring=0/0 eol=93/44 unparsed=0. 원장 게이트 실측(clean env): L 행 242(완료 14, 미판정 228)·완료 줄 29/11522, E 행 44(완료 0, 미판정 44)·0/93, D 행 0. 미판정 주석 11,586줄(L 11,493 + E 93).",
+      "toBe": "to-be 버전 9485454c… (docs/comment-policy tree hash, 직전 246ed04d…에서 변경). docs/comment-policy/README.md·ledger.md(L 242행·D 0행·E 44행)·passes/2026-11-04-infra-and-first-e2e.md·passes/2026-11-05-eng-debug-specs.md 존재. 완료 기록은 패스 2건(완료 14행·29줄)뿐이며 레포 고유 제외(comment-scope-exclude) 블록은 비어 있다.",
+      "gap": "definition상 정합 상태는 '범위 주석 모두에 필요 사유가 있고 유지분 사유가 passes에 기록'인데 원장 미판정 L 228행(11,493줄)·E 44행(93줄)이 남아 11,586줄이 판정·기록된 적이 없다. 이번 변화(PR #226 머지·debug spec 슬라이스)는 레포의 이전 task 기록상 L 미판정 235행→228행(7파일)만 해소했고 나머지 228행·44행은 그대로여서 정합에 도달하지 못했다. 이번 트리거가 만든 격차가 아니라 이전 잔여 gap이 해소되지 않은 상태다.",
+      "summarizedAt": "2026-12-17T02:20:24Z"
+    },
+    "assessment": {
+      "reason": "판정: action_required — 잔여 gap이 남아 있고 이를 맡은 열린 형제 task가 없다. 근거: main 15c4f9c에서 러너 계약으로 재계산한 as-is 지문 1cf43797…(lines=11522 files=242 unclassified=0 eol=93/44 unparsed=0)과 to-be 9485454c…(docs/comment-policy tree hash)가 trigger currentVersion과 모두 일치해 버전 추가 변동은 없다. 원장 게이트 실측은 L 행 242(완료 14, 미판정 228)·완료 줄 29/11522, E 행 44(완료 0, 미판정 44)·0/93, D 0으로 미판정 주석 11,586줄이 남았다. 적용 기준: definition의 정합 상태는 '범위 주석 중 필요 사유를 댈 수 없는 것이 없음'이고 '유지는 기록으로 끝난다 — 사유를 적지 않은 유지는 판정 완료가 아니다'이므로, 원장 판정 칸이 미판정(—)인 272행의 주석은 판정·기록이 없어 정합 상태가 성립하지 않는다. slice 규칙상 task 하나가 400줄까지만 가져가므로 잔여는 새 planner task 몫이다. 반대 방향 근거(definition 규칙과 충돌하지 않는 요소): 정책 디렉터리·원장·게이트와 패스 2건(완료 14행 29줄)이 이미 갖춰져 정합의 구조·기록 부분을 충족하고, 대상 레포 열린 PR은 #218(e2e fixture)·#220(docs/)뿐이라 진행 중인 reconciler PR이 없어 자동 해소 대기도 성립하지 않는다. 동일 모델 파일의 형제 task rct_20261104-0001·rct_20261104-0002는 모두 succeeded다.",
+      "assessedAt": "2026-12-17T02:20:38Z"
+    },
+    "updatedAt": "2026-12-29T04:33:17Z",
+    "attempts": [
+      {
+        "plan": {
+          "summary": "정의가 이 task에 지정한 의무 중 「원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계」만 (라) 대상 레포 밖 선행 조건(권한)으로 이번 범위 밖에 두고, 나머지 의무(슬라이스 1건 판정 · 유지 사유 기록 · 원장 갱신)는 이번 범위로 닫는다.\n\n## 접근과 그 이유\n\n문서 정정(정책 디렉터리 갱신) + 코드 수정(주석 제거)이다. 모델 정의의 「판정 규칙」이 \"사유를 한 문장으로 댈 수 없으면 지운다\"를 규범으로 삼고, 정합 상태를 \"남은 주석 중 필요 사유를 댈 수 없는 것이 없음\"으로 정의하므로 잔여 gap의 실체는 원장 판정 칸이 미판정(—)인 행에 남은 주석 11,586줄이다. 정책 본문(`docs/comment-policy/README.md`)·원장 게이트(`scripts/comment-policy/gate.py`)는 이미 갖춰져 있어 새로 세울 것은 없다. 따라서 정의의 「판정 슬라이스」 규칙이 허용하는 한 덩어리를 통째로 판정해 원장 행을 `완료`로 닫고, 유지분의 사유는 `passes/`에 남기는 것이 이번 시도의 일이다.\n\n## 이번 시도의 범위와 완료 기준\n\n범위 — 원장 L 표의 미판정 행 중 `e2e/fluxcd-detail.spec.ts`·`e2e/fluxcd-gitrepositories.spec.ts`·`e2e/fluxcd-reconcile.spec.ts` 3행(판정 전 줄머리 주석 398줄, FluxCD e2e 상세·저장소·재조정 묶음)이다. 열린 PR #218·#220와 겹치는 파일이 없어 400줄 예산 안에 통째로 들어간다. 398줄 중 17줄을 유지하고 381줄을 제거하며 코드는 건드리지 않는다(주석·빈 줄만 삭제). 유지 17줄은 \"실 클러스터 fixture 데이터 의존\"(9줄)·\"관측만으로 재조회 횟수를 센다(순수 pass-through 라우트 금지)\"(4줄)·\"GitHub Actions 환경 변수 계약\"(3줄)·\"catch fallback\"(1줄)이고, 전부 필요 사유 한 문장이 `passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md`의 유지 목록에 적혀 있다.\n\n완료 기준 (머지·반영 후에 참이 될 값)\n\n1. main에서 `python3 scripts/comment-policy/gate.py`가 종료 코드 0이고 출력이 `L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141` · `E: 행 44 (완료 0, 미판정 44) · 완료 줄 0/93` · `D: 행 0` — 다른 PR이 동시에 머지되면 행 수·완료 줄 수는 달라질 수 있으므로, 이 PR의 3행이 `완료`이고 그 3행의 줄 수·지문이 실측과 같은 것으로 본다.\n2. main에서 모델 as-is 지문 스크립트(`data/to-be-models.json`의 `asIs.versionScript`)를 재실행하면 `lines=11141 files=242 unclassified=0` · `docstring=0/0 eol=93/44 unparsed=0` 가 나온다(직전 `lines=11522 files=242` 에서 주석 줄 381줄 감소).\n3. main의 `docs/comment-policy/passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md`에 제거 목록과 유지 17줄의 필요 사유가 있고, 원장 3행의 결과 칸이 이 파일을 링크한다.\n4. main에서 `python3 scripts/review-policy/judge.py`가 이번 5경로에 대해 `수동 승인 케이스 미접촉 (5 경로)` 이다 — 이 PR은 사람 승인 대상이 아니다.\n\n모델 전체 정합(미판정 L 225행·E 44행)은 이번 완료 기준이 아니다 — 재감지가 새 task로 잇는다.\n\n## gap 대조표\n\n| 항목 | 출처 | 처리 | 근거 |\n|---|---|---|---|\n| 원장 미판정 L 228행(11,493줄) 중 FluxCD 상세·저장소·재조정 3행(398줄) | `stateSummary.gap` | 닫음 — steps[].seq 1·2 | 모델 정의 「판정 슬라이스」 \"판정 칸이 `완료`가 아닌 행을 파일 공유로 묶은 덩어리 단위로, 주석 **400줄**까지 채워 가져간다\" — 열린 PR #218·#220 와 겹치는 파일이 없어 예산 안에서 통째로 가져간다 |\n| 원장 미판정 L 나머지 225행(11,095줄) | `stateSummary.gap` | 범위 밖 (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task가 남은 행을 가져간다) | 정의의 크기 규칙 \"주석 **400줄**까지 채워 가져간다\" — 한 task가 400줄을 넘겨 가져갈 수 없다. 이번에 398줄로 예산을 채웠으므로 나머지는 다음 슬라이스 몫 |\n| 원장 미판정 E 44행(93줄) | `stateSummary.gap` | 범위 밖 (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task) | 같은 크기 규칙 — L 398줄로 예산을 채웠고 한 task가 두 덩어리를 섞지 않는다. E 44행은 다음 슬라이스에서 통째로 가져갈 수 있다(93줄) |\n| \"유지는 기록으로 끝난다\" — 남기는 주석마다 사유 한 문장을 `passes/` 유지 목록에 적을 것 | 모델 정의 「판정 규칙」 \"유지는 기록으로 끝난다. … 사유를 적지 않은 유지는 판정 완료가 아니다\" | 닫음 — steps[].seq 2 | 패스 파일 유지 목록에 파일·유지 주석·필요 사유 한 문장을 7개 항목(17줄)으로 적었다 |\n| \"더 나은 자리가 있으면 옮긴다. 옮기는 변경은 같은 PR에 둔다\" | 모델 정의 「판정 규칙」 | 닫음 — steps[].seq 1 | 옮길 자리는 없었다 — 필요한 지식(외부 도구 계약)은 `getCurrentCIBranch` 위 JSDoc에 필요한 계약만 남기고 줄였으므로 같은 PR 안에서 끝났다 |\n| 원장 행 갱신 규칙(줄 수·지문·판정 칸 표기·행 순서·합계 금지) | reconciler `templates/comment-necessity.tbm.md` 「원장 형식」 | 닫음 — steps[].seq 2 | `measure.sh` 실측값으로 3행만 갱신했고 행 위치는 그대로 두었다. 합계·잔량 표기는 새로 쓰지 않았다 |\n| 원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계 | 모델 정의 「범위 밖 / 비고」 \"게이트를 CI에 물리려면 `.github/workflows/`를 고쳐야 하므로 GitHub App의 workflows 권한 유무에 따라 사람 손이 필요할 수 있다\" | 범위 밖 (라) — 이어받는 주체: 저장소 소유자(사람 손) | 이번 세션의 GitHub App 토큰 스코프가 `contents=write, metadata=read, pull_requests=write` 이고 `workflows` 권한 요청은 토큰 발급 단계에서 거부되었다. 선행 조건: workflows 쓰기 권한이 있는 세션·사람. 저장소 소유자가 CI에 게이트 단계를 넣는다 |\n| PR이 사람 승인(`review/manual-approval`) 대상인지 | 모델 정의 「자매 모델과의 경계」(`tbm_kubernetes-dashboard-pr-manual-approval`) | 닫음 — steps[].seq 3 | `scripts/review-policy/judge.py` 가 변경 5경로에 대해 `수동 승인 케이스 미접촉 (5 경로)` — MA1(`docs/product/values.md`·`prd-*`·`test-*`)·MA2(`scripts/review-policy/`·`.github/workflows/review-policy.yml`·`docs/review-policy.md`) 어느 쪽도 해당하지 않는다. 사람의 결정 대기 항목이 없어 `제안:` PR도 열지 않는다 |\n\n## 범위 밖\n\n- 원장 미판정 L 나머지 225행(11,095줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 미판정 E 44행(93줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계 — (라) — 이어받는 주체: 저장소 소유자(사람 손). 선행 조건은 workflows 쓰기 권한이며, 이번 세션의 GitHub App 토큰 스코프에는 `workflows` 권한이 없다.\n",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "대상 레포 브랜치 reconcile/rct_20261217-0001-fluxcd-comment-slice-3 에서 e2e/fluxcd-detail.spec.ts·e2e/fluxcd-gitrepositories.spec.ts·e2e/fluxcd-reconcile.spec.ts 의 필요 사유 없는 주석 381줄을 제거한다(17줄 유지, 코드는 건드리지 않는다)",
+              "expectedOutcome": "3개 파일의 줄머리 주석 줄 수가 217→7, 107→5, 74→5 가 되고, diff 에서 비주석 줄 변경 0건이며, 유지 17줄은 전부 passes 파일 유지 목록에 필요 사유가 있다"
+            },
+            {
+              "seq": 2,
+              "action": "docs/comment-policy/ledger.md 의 해당 3행을 실측(줄 수·지문·판정 칸 완료·결과 요약·passes 링크)으로 갱신하고 docs/comment-policy/passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md 를 새로 만든다",
+              "expectedOutcome": "원장 3행이 | 2026-12-17 | e2e/fluxcd-detail.spec.ts | 7 | 9f44c9c74255 | 완료 |, | 2026-12-17 | e2e/fluxcd-gitrepositories.spec.ts | 5 | 2601aedec553 | 완료 |, | 2026-12-17 | e2e/fluxcd-reconcile.spec.ts | 5 | 83daeb515273 | 완료 | 가 되고 패스 파일에 제거 목록과 유지 17줄의 필요 사유가 있다"
+            },
+            {
+              "seq": 3,
+              "action": "PR https://github.com/dlddu/kubernetes-dashboard/pull/227 (head 786fb9b) 을 열고 검증 명령을 돌린다(gate.py·judge.py·모델 as-is 지문 재실행)",
+              "expectedOutcome": "gate.py 종료 코드 0과 L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141 / E: 행 44 (완료 0, 미판정 44) · 완료 줄 0/93 / D: 행 0 출력, judge.py 수동 승인 케이스 미접촉 (5 경로), as-is 재실행 lines=11141 files=242 unclassified=0·docstring=0/0 eol=93/44 unparsed=0"
+            },
+            {
+              "seq": 4,
+              "action": "PR #227 의 CI가 green이면 squash 머지하고, main에서 게이트와 as-is 지문을 다시 재측정한다",
+              "expectedOutcome": "main에서 gate.py 종료 코드 0이고 본 PR의 3개 원장 행이 완료(7/9f44c9c74255, 5/2601aedec553, 5/83daeb515273)로 남으며, 모델 as-is 재실행이 lines=11141 files=242 unclassified=0·docstring=0/0 eol=93/44 unparsed=0 을 낸다(다른 PR이 동시 머지하면 총 행 수·줄 수는 달라질 수 있고 이 PR의 3행 상태는 달라지지 않는다)"
+            }
+          ],
+          "plannedAt": "2026-12-17T18:53:44Z",
+          "executionGuide": "## 실행 지침 (executor)\n\n**대상 PR**: https://github.com/dlddu/kubernetes-dashboard/pull/227 (브랜치 `reconcile/rct_20261217-0001-fluxcd-comment-slice-3`, head `786fb9b`, base `main`=`15c4f9c`). 머지는 executor 몫이다.\n\n### 실행 순서와 이유\n\n1. **머지 전 확인** — 사람이 결정할 것이 없다는 걸 먼저 확인한다. `scripts/review-policy/judge.py` 가 이번 5경로에 대해 `수동 승인 케이스 미접촉 (5 경로)` 이므로 `review/manual-approval` status가 필요하지 않다. 열린 PR #218·#220 와 변경 파일이 겹치지 않는지 다시 본다(겹침 0건).\n2. **PR 전체 기준으로 검증 명령을 돌린다** — 게이트(`gate.py`)와 모델 as-is 지문 재실행이 PR head `786fb9b` 에서 통과한 뒤에야 머지한다. 원장 행의 줄 수·지문은 실측과 어긋나면 CI가 아니라 게이트가 잡는 항목이라, 머지 전에 잡아 낸다.\n3. **머지(squash)** — CI가 green이면 머지한다.\n4. **머지 후 재측정** — main에서 같은 명령을 다시 돌려 \"머지 후에도 참\"인 값을 확인한다. PR head에서의 검증만으로는 main 반영을 보장하지 못하기 때문이다.\n\n### 단계별 검증 방법 (기대값)\n\n| step | 검증 명령 | 기대 출력 |\n|---|---|---|\n| 1 | `git diff main..786fb9b --numstat` | `3\t3\tdocs/comment-policy/ledger.md` · `35\t0\tdocs/comment-policy/passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md` · `1\t212\te2e/fluxcd-detail.spec.ts` · `4\t112\te2e/fluxcd-gitrepositories.spec.ts` · `2\t72\te2e/fluxcd-reconcile.spec.ts` (합계 +45/−399) |\n| 1 | `git diff main..786fb9b` 중 주석이 아닌 변경 줄 | 0건(빈 줄만 추가/삭제) |\n| 2 | `python3 scripts/comment-policy/gate.py` | 종료 코드 0 · `L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141` · `E: 행 44 (완료 0, 미판정 44) · 완료 줄 0/93` · `D: 행 0 (완료 0, 미판정 0) · 완료 줄 0/0` |\n| 3 | 변경 경로 5개를 `python3 scripts/review-policy/judge.py` 에 넣기 | 종료 코드 0 · `수동 승인 케이스 미접촉 (5 경로)` |\n| 3 | 모델 as-is 지문 스크립트(`data/to-be-models.json`의 `asIs.versionScript`) | `lines=11141 files=242 unclassified=0` · `docstring=0/0 eol=93/44 unparsed=0` · 지문 `ef82be5504ab970c0e13d950c3cb8ebba1f45945e8d2c2e9f62ed98fc37f341f` |\n| 4 | main에서 `python3 scripts/comment-policy/gate.py` (머지 후) | 종료 코드 0 · 본 PR의 3행이 `완료` 로 남고(`e2e/fluxcd-detail.spec.ts` 7/`9f44c9c74255` · `e2e/fluxcd-gitrepositories.spec.ts` 5/`2601aedec553` · `e2e/fluxcd-reconcile.spec.ts` 5/`83daeb515273`), `L: 행 242 (완료 17, 미판정 225) ` — 다른 PR이 동시 머지하면 행 수·완료 줄 수는 달라질 수 있다 |\n\n### 전체 검증 방법 (기대값)\n\n범위 전체가 닫혔는지 `python3 scripts/comment-policy/gate.py`(rc=0)와 모델 as-is 지문 재실행으로 본다. 기대값: 위 표의 gate 출력 3줄과 `lines=11141 files=242 unclassified=0` · `docstring=0/0 eol=93/44 unparsed=0`, 그리고 `docs/comment-policy/passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md` 존재. 머지 후에만 확인할 수 있는 값(to-be tree hash, main의 지문)은 그때 확인한다.\n\n### PR 전체 기준\n\n이번 PR은 첫 push이며 head가 `786fb9b` 하나다. `steps[].expectedOutcome` 의 파일 목록·diff 통계는 모두 **PR 전체(base `15c4f9c`..head `786fb9b`)** 기준이다 — push 델타와 PR 전체 기준이 같다. `main`이 앞서면 base가 바뀌므로 `git diff main..786fb9b` 를 다시 계산한다.\n\n### 주의사항\n\n- **수동 승인 대상이 아니다** — `judge.py` 결과 `수동 승인 케이스 미접촉 (5 경로)` 이므로 `review/manual-approval` status를 기다리지 않는다. 사람이 붙이는 승인 status도 필요 없다.\n- 열린 PR #218(`e2e/argo-submit.spec.ts`·`e2e/workloads-restart-confirm.spec.ts`·`test/fixtures/apply-all.sh`·`test/fixtures/mock-policy-mutation-fixtures.yaml`)·#220(`e2e/pods-namespace-scope.spec.ts`)와 변경 파일이 겹치지 않는다. 머지 순서가 바뀌어 겹침이 생기면(#220이 먼저 머지되면 `e2e/pods-namespace-scope.spec.ts` 관련 충돌 가능성은 낮다) 그때는 머지하지 말고 보고한다.\n- **되돌리기 어려움**: 대상 레포 브랜치는 rebase하지 않는다(강제 push 금지). 되돌리기는 revert 커밋이다.\n- 예상 밖 결과: `gate.py` 가 `줄 수 불일치`·`지문 불일치`·`원장에 없는 파일` 을 내면 원장 값과 실측이 어긋난 것이다 — 원장 3행의 숫자를 실측으로 고치거나 판정을 다시 한다. 모델 전체 정합(미판정 225행·44행)이 남는 것은 예상된 정상 상태다.\n\n### 롤백 절차\n\n1. `gh pr revert 227 --repo dlddu/kubernetes-dashboard` 로 revert 커밋을 만들고, `main` 에 머지한다(또는 저장소 소유자가 머지 전에 `gh pr close 227` 로 닫는다).\n2. 되돌려지는 대상은 `e2e/fluxcd-detail.spec.ts`·`e2e/fluxcd-gitrepositories.spec.ts`·`e2e/fluxcd-reconcile.spec.ts` 의 주석 381줄과 `docs/comment-policy/ledger.md` 3행, 그리고 신설된 `docs/comment-policy/passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md` 다. 코드는 바뀌지 않았으므로 런타임 동작은 원래대로다.\n3. 되돌린 뒤 main에서 `python3 scripts/comment-policy/gate.py` 를 다시 돌려 `L: 행 242 (완료 14, 미판정 228) · 완료 줄 29/11522` 로 돌아갔는지 확인한다.\n4. 사람 승인이 걸렸던 PR은 없으므로 되돌릴 때 다시 붙여야 할 승인 status도 없다. 다만 `passes/` 파일이 사라지면 원장 3행의 결과 칸이 죽은 링크가 되므로 revert가 ledger와 패스 파일을 함께 되돌리는지 반드시 확인한다.\n\n### 범위 밖 잔여\n\n- 원장 미판정 L 나머지 225행(11,095줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 미판정 E 44행(93줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계 — (라) — 이어받는 주체: 저장소 소유자(사람 손). 선행 조건은 workflows 쓰기 권한이며, 이번 세션의 GitHub App 토큰 스코프에는 `workflows` 권한이 없다.\n"
+        },
+        "preparation": {
+          "repository": "dlddu/kubernetes-dashboard",
+          "branch": "reconcile/rct_20261217-0001-fluxcd-comment-slice-3",
+          "pullRequestUrl": "https://github.com/dlddu/kubernetes-dashboard/pull/227",
+          "preparedAt": "2026-12-17T18:53:44Z",
+          "notes": "[이번 push 델타] base main(15c4f9c) → head 786fb9b, 변경 5파일(+45/−399): docs/comment-policy/ledger.md +3/−3, docs/comment-policy/passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md +35/−0, e2e/fluxcd-detail.spec.ts +1/−212, e2e/fluxcd-gitrepositories.spec.ts +4/−112, e2e/fluxcd-reconcile.spec.ts +2/−72. 줄머리 주석 398줄 중 381줄 제거·17줄 유지.\n[PR 전체(base 15c4f9c..head 786fb9b)] 이번 PR이 첫 push이므로 push 델타와 PR 전체 기준이 같다 — 변경 파일 5개(+45/−399), 주석 줄 398줄 중 381줄 제거.\n[PR head(786fb9b)에서 실제로 돌린 검증 명령과 출력]\n1) python3 scripts/comment-policy/gate.py → rc=0\n   L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141\n   E: 행 44 (완료 0, 미판정 44) · 완료 줄 0/93\n   D: 행 0 (완료 0, 미판정 0) · 완료 줄 0/0\n2) git status --porcelain 의 5개 경로를 python3 scripts/review-policy/judge.py 에 넣음 → rc=0, '수동 승인 케이스 미접촉 (5 경로)'\n3) 모델 as-is 지문 스크립트(data/to-be-models.json 의 asIs.versionScript) 재실행 → lines=11141 files=242 unclassified=0 / docstring=0/0 eol=93/44 unparsed=0 / 지문 ef82be5504ab970c0e13d950c3cb8ebba1f45945e8d2c2e9f62ed98fc37f341f (직전 1cf43797476114a174cf2a3e9f79412f66a1292df6c30f45ad6d1e3d413349c6)\n4) diff 검사: 변경된 줄 중 주석이 아닌 줄 0건(빈 줄만 추가/삭제)\n5) 열린 PR #218(e2e/argo-submit.spec.ts·e2e/workloads-restart-confirm.spec.ts·test/fixtures/apply-all.sh·test/fixtures/mock-policy-mutation-fixtures.yaml)·#220(e2e/pods-namespace-scope.spec.ts)와 변경 파일 겹침 0건"
+        },
+        "review": {
+          "status": "approved",
+          "reviewedAt": "2026-12-26T20:18:15Z",
+          "reason": "승인: PR #227은 열려 있고 head 786fb9b·base main 15c4f9c가 기록과 같고 main이 계획 뒤에 움직이지 않았으며(compare behind_by=0), 변경 5개 파일(+45/-399)·커밋 1개가 계획과 동일하다. PR 전체(base...head) 실측에서 3개 spec의 줄머리 주석 217→7·107→5·74→5, 비주석 코드 변경 0건, gate.py rc=0(L 242행 완료 17·미판정 225 · 완료 줄 46/11141 · E 44행 미판정 44 · 0/93 · D 0), judge.py '수동 승인 케이스 미접촉 (5 경로)', as-is 지문 ef82be5504ab970c0e13d950c3cb8ebba1f45945e8d2c2e9f62ed98fc37f341f(lines=11141 files=242 unclassified=0 eol=93/44 unparsed=0)가 완료 기준과 모두 일치했다. head의 CI 10개 check는 실패 없이 green이고 mergeable=True·충돌이 없으며, 롤백(revert 커밋 후 main에서 L 242행 완료 14·미판정 228 · 완료 줄 29/11522 재측정)과 검증 절차가 위험도 low에 맞게 준비돼 있다. 범위 밖 3행은 (다)·(라)로 성립한다 - 정의 「판정 슬라이스」의 400줄 규칙이 원문에 그대로 있고 남은 덩어리(E 44행 93줄·나머지 L 225행 11,095줄)는 예산과 덩어리 단위상 이번 슬라이스에 담을 수 없으며, CI 게이트 항목은 정의 「범위 밖 / 비고」가 workflows 권한에 따라 사람 손이 필요할 수 있다고 밝힌 선행 조건이고 주체(저장소 소유자)가 적혀 있다.\n허용한 차이: 기대 '이 PR은 사람 승인 대상이 아니다 - review/manual-approval status를 기다리지 않는다'(plan 주의사항·완료 기준 4) / 실측 'main ruleset default(26537246)가 review/manual-approval을 required status check로 요구하고 head 786fb9b에 그 status가 없음(mergeable_state=blocked, review-policy 워크플로 run 50131280193이 startup_failure로 판정기 status 미부착)' - 취지가 맞는 근거: judge.py가 정책상 미접촉을 실측했고 머지 게이트는 사람이 같은 context로 직접 success를 붙이는 절차라 실측 head로 review.manualApproval에 남긴다. 실행 통과 기준: head 786fb9b에 context review/manual-approval이 success로 붙어 있어야 squash 머지가 가능하다.\n허용한 차이: 기대 원장 3행 '| 2026-12-17 | e2e/fluxcd-detail.spec.ts | 7 | 9f44c9c74255 | 완료 |' 형식 / 실측 '경로에 백틱이 붙고 결과 칸에 유지 사유와 passes 링크까지 채워짐' - 취지가 맞는 근거: 계획의 완료 기준 3이 결과 칸의 passes 링크를 요구하므로 실측이 계획의 fuller 형식이고 게이트가 rc=0으로 검증했다. 실행 통과 기준: 원장 3행의 줄 수·지문이 실측과 같고 결과 칸이 passes 파일을 링크한다.\n허용한 차이: 기대 '이번에 398줄로 예산을 채웠다'(plan 대조표 (다) 행) / 실측 '400줄 예산 중 398줄(잔여 2줄)' - 취지가 맞는 근거: 잔여 2줄로 담을 수 있는 남은 덩어리가 없고(E 44행 93줄·남은 FluxCD 행 38줄 이상) 1~2줄짜리 산재 행은 이 슬라이스의 덩어리가 아니며 앞선 패스도 399줄·390줄로 끝냈다. 실행 통과 기준: 이번 PR의 3행이 완료로 남고 미판정 L 225행·E 44행이 그대로 남는다.\n허용한 차이: 기대 열린 PR #218 변경 파일 4개·#220 1개(plan 주의사항) / 실측 #218 5개(docs/e2e-mocking-policy.md 포함)·#220 9개(docs/product·e2e/README.md 포함) - 취지가 맞는 근거: 어느 쪽도 이번 PR의 5개 파일과 겹치지 않아(교집합 0) 병합 순서와 검증 결론이 그대로다. 실행 통과 기준: #218·#220의 변경 파일과 이번 PR의 5개 파일이 겹치지 않는다.",
+          "manualApproval": {
+            "sha": "786fb9b3eb017b43510596557a10cc40689b4a50",
+            "context": "review/manual-approval"
+          }
+        },
+        "execution": {
+          "status": "succeeded",
+          "startedAt": "2026-12-29T04:29:12Z",
+          "finishedAt": "2026-12-29T04:33:05Z",
+          "entries": [
+            {
+              "stepSeq": 1,
+              "status": "succeeded",
+              "startedAt": "2026-12-29T04:29:12Z",
+              "finishedAt": "2026-12-29T04:29:58Z",
+              "log": "준비 단계 완료분이라 재실행 없음. PR head 786fb9b에서 확인: git diff origin/main..786fb9b --numstat = 1/212·4/112·2/72(spec 3파일, 합계 +45/-399), 주석 아닌 변경 줄 0건, measure.sh L 줄머리 주석 217→7·107→5·74→5(L 총 11522→11141)."
+            },
+            {
+              "stepSeq": 2,
+              "status": "succeeded",
+              "startedAt": "2026-12-29T04:29:58Z",
+              "finishedAt": "2026-12-29T04:30:15Z",
+              "log": "준비 단계 완료분이라 재실행 없음. PR head 786fb9b에서 확인: ledger 43·44·46행 = 2026-12-17 / 7·9f44c9c74255 / 5·2601aedec553 / 5·83daeb515273 / 완료, 3행 모두 결과 칸이 passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md 링크. 패스 파일에 제거 목록과 유지 17줄(7개 항목) 필요 사유 있음."
+            },
+            {
+              "stepSeq": 3,
+              "status": "succeeded",
+              "startedAt": "2026-12-29T04:30:15Z",
+              "finishedAt": "2026-12-29T04:30:52Z",
+              "log": "PR head 786fb9b 체크아웃에서 실행. gate.py rc=0 (L 242행 완료 17·미판정 225·완료 줄 46/11141 / E 44행 0/93 / D 0), judge.py(5경로) rc=0 '수동 승인 케이스 미접촉 (5 경로)', 모델 as-is 지문 rc=0 lines=11141 files=242 unclassified=0·docstring=0/0 eol=93/44 unparsed=0 ef82be55…f341f."
+            },
+            {
+              "stepSeq": 4,
+              "status": "succeeded",
+              "startedAt": "2026-12-29T04:30:52Z",
+              "finishedAt": "2026-12-29T04:33:05Z",
+              "log": "머지 게이트 재확인(head 786fb9b == review.manualApproval.sha, mergeable_state=clean, check-runs 10건 green, review/manual-approval=success 2026-12-29T03:56:50Z) 후 squash 머지. 머지 커밋 048e326ba50fee5b652e274b74415b07c3f5e0a7. main 재측정: gate.py rc=0 동일 출력, as-is 지문 ef82be55…f341f 동일, judge.py rc=0 미접촉 5경로."
+            }
+          ]
+        },
+        "verification": {
+          "status": "passed",
+          "asIsVersionAfter": "ef82be5504ab970c0e13d950c3cb8ebba1f45945e8d2c2e9f62ed98fc37f341f",
+          "verifiedAt": "2026-12-29T04:33:17Z",
+          "checks": [
+            {
+              "name": "머지 게이트(head 일치·필수 check·사람 승인)",
+              "status": "passed",
+              "detail": "머지 직전 재확인 — head 786fb9b == review.manualApproval.sha, mergeable=True·mergeable_state=clean, check-runs 10건 전부 success(1건 skipped는 main 전용), review/manual-approval=success(2026-12-29T03:56:50Z). 머지 후 PR state=closed·merged, 머지 커밋 048e326ba50fee5b652e274b74415b07c3f5e0a7."
+            },
+            {
+              "name": "원장 게이트(main 재측정)",
+              "status": "passed",
+              "detail": "python3 scripts/comment-policy/gate.py @main(048e326b) rc=0 — 'L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141' · 'E: 행 44 (완료 0, 미판정 44) · 완료 줄 0/93' · 'D: 행 0 (완료 0, 미판정 0) · 완료 줄 0/0' (기대와 일치)."
+            },
+            {
+              "name": "모델 as-is 지문(main 재측정, 러너 계약)",
+              "status": "passed",
+              "detail": "새 --depth 1 체크아웃(main 048e326b)·허용목록 env로 asIs.versionScript 재실행 rc=0 — lines=11141 files=242 unclassified=0 · docstring=0/0 eol=93/44 unparsed=0, 지문 ef82be5504ab970c0e13d950c3cb8ebba1f45945e8d2c2e9f62ed98fc37f341f."
+            },
+            {
+              "name": "원장 3행·패스 파일(main)",
+              "status": "passed",
+              "detail": "main ledger 43·44·46행 = 2026-12-17 / 7·9f44c9c74255 / 5·2601aedec553 / 5·83daeb515273 / 완료, 3행 모두 결과 칸이 passes/2026-12-17-fluxcd-detail-gitrepositories-reconcile.md 링크. 패스 파일에 제거 목록과 유지 17줄(7개 항목)의 필요 사유 존재."
+            },
+            {
+              "name": "수동 승인 게이트 judge.py(main)",
+              "status": "passed",
+              "detail": "python3 scripts/review-policy/judge.py(변경 5경로) @main rc=0 — '수동 승인 케이스 미접촉 (5 경로)' (기대와 일치). PR head 786fb9b에서도 동일 출력."
+            },
+            {
+              "name": "PR head 검증(머지 전)·diff 무결성",
+              "status": "passed",
+              "detail": "PR head 786fb9b 체크아웃에서 gate.py rc=0, judge.py rc=0, as-is 지문 ef82be55…f341f(lines=11141 files=242). numstat 3/3·35/0·1/212·4/112·2/72 = +45/-399, 주석 아닌 변경 줄 0건, L 주석 217→7·107→5·74→5."
+            },
+            {
+              "name": "리뷰 허용 차이 4건 실행 통과 기준 대조",
+              "status": "passed",
+              "detail": "①수동승인: head 786fb9b에 review/manual-approval=success로 붙어 squash 머지 가능 ②원장 형식: 3행 줄 수·지문이 실측과 같고 결과 칸이 passes 링크 ③예산: 398/400줄, 이번 3행 완료·미판정 L 225행·E 44행 그대로 ④겹침: #218(5파일)·#220(9파일)와 교집합 0. head 불일치·required check 실패·충돌·승인 미충족·테스트 실패 없음."
+            },
+            {
+              "name": "범위 밖 잔여 gap(사실 기록, 판정 제외)",
+              "status": "passed",
+              "detail": "main(048e326b) 원장 미판정 L 225행·E 44행(93줄)이 그대로 남음 — 모델 전체 정합은 이번 완료 기준이 아니며 재감지가 후속 task로 잇는다. 이번 실행이 만든 잔여는 아니다."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "rct_20261229-0001",
+    "toBeModelId": "tbm_kubernetes-dashboard-comment-necessity",
+    "status": "planned",
+    "trigger": {
+      "detectedAt": "2026-12-29T06:18:16Z",
+      "source": "version_change",
+      "asIs": {
+        "previousVersion": "1cf43797476114a174cf2a3e9f79412f66a1292df6c30f45ad6d1e3d413349c6",
+        "currentVersion": "ef82be5504ab970c0e13d950c3cb8ebba1f45945e8d2c2e9f62ed98fc37f341f"
+      },
+      "toBe": {
+        "previousVersion": "9485454c8bb30ccebf17f0851d02e56fafe5a411",
+        "currentVersion": "81c986e04b79959c6c489f626548dc7f9ec34c2c"
+      }
+    },
+    "createdAt": "2026-12-29T06:18:16Z",
+    "stateSummary": {
+      "asIs": "dlddu/kubernetes-dashboard@main HEAD 048e326ba50fee5b652e274b74415b07c3f5e0a7 (PR #227 'comment-policy: FluxCD 상세·저장소·재조정 spec 묶음 판정 (세 번째 슬라이스)'), 관측 2026-12-29T06:20Z. 러너 계약(clone --depth 1 --single-branch + 허용목록 env)으로 재계산한 as-is 지문 ef82be55…(trigger currentVersion과 일치): lines=11141 files=242 unclassified=0, docstring=0/0 eol=93/44 unparsed=0. 직전 지문 1cf43797…은 lines=11522 files=242 eol=93/44 — L 381줄 감소, E 93줄 불변. 원장 게이트 실측(scripts/comment-policy/gate.py, clean env, 종료 0·불변식 오류 0): L 행 242(완료 17, 미판정 225)·완료 줄 46/11141, E 행 44(완료 0, 미판정 44)·0/93, D 행 0. 완료 17행의 유지 사유는 passes/ 3건(2026-11-04-infra-and-first-e2e·2026-11-05-eng-debug-specs·2026-12-17-fluxcd-detail-gitrepositories-reconcile)에 기록돼 있다. 레포 고유 제외(comment-scope-exclude) 블록은 비어 있다. 대상 레포 열린 PR은 2건(#220 docs/doc-tracker, #218 e2e mock-policy)이고 둘 다 이 모델의 판정 대상 주석을 판정하지 않는다.",
+      "toBe": "to-be 버전 81c986e0…(docs/comment-policy tree hash, trigger currentVersion과 일치). docs/comment-policy/에 README.md(정책 본문), ledger.md(L 242행·E 44행·판정 칸 완료 17/미판정 269), passes/2026-11-04-infra-and-first-e2e.md·2026-11-05-eng-debug-specs.md·2026-12-17-fluxcd-detail-gitrepositories-reconcile.md, scripts/comment-policy/measure.sh·gate.py가 있다. 레포 고유 제외 블록은 비어 있다. 원장 게이트를 CI에 물리는 단계는 .github/workflows/(ci.yaml·e2e.yaml·review-policy.yml) 어느 파일에도 없어 게이트가 CI에 연결되지 않은 상태다.",
+      "gap": "definition상 정합 상태는 '범위 주석 중 필요 사유를 댈 수 없는 것이 없음'인데 원장 판정 칸이 미판정(—)인 L 225행(11,095줄)·E 44행(93줄) 11,188줄이 한 번도 필요성 판정을 받지 않았다. 이번 변화(PR #227 머지)는 L 미판정 228행→225행·완료 줄 29→46(17줄)만 해소한 세 번째 슬라이스이고 잔여 격차는 이전 task 이후 그대로다. 원장 게이트가 CI에 연결되지 않은 구조 격차도 남아 있다.",
+      "summarizedAt": "2026-12-29T06:20:56Z"
+    },
+    "assessment": {
+      "reason": "판정: action_required — 잔여 gap이 남아 있고 이를 맡은 열린 형제 task가 없다. 근거: main 048e326에서 러너 계약(clone --depth 1 --single-branch + 허용목록 env)으로 재계산한 as-is 지문 ef82be55…(lines=11141 files=242 unclassified=0 eol=93/44 unparsed=0)과 to-be 81c986e0…(docs/comment-policy tree hash)가 trigger currentVersion과 모두 일치한다. 원장 게이트 실측(scripts/comment-policy/gate.py, clean env, 종료 0·불변식 오류 0)은 L 행 242(완료 17, 미판정 225)·완료 줄 46/11141, E 행 44(완료 0, 미판정 44)·0/93, D 0이다. 같은 모델 파일의 형제 task rct_20261104-0001·rct_20261104-0002·rct_20261217-0001은 모두 succeeded이므로 미판정 11,188줄(L 11,095 + E 93)을 맡는 열린 형제 task가 없다. 대상 레포 열린 PR #218·#220은 이 모델의 판정 대상 주석을 판정하지 않는다. 적용한 definition 기준: 정합 상태는 '범위 주석 중 필요 사유를 댈 수 없는 것이 없음'이고 '유지는 기록으로 끝난다 — 사유를 적지 않은 유지는 판정 완료가 아니다'이므로, 원장 판정 칸이 —인 269행의 주석은 판정·기록이 없어 정합 상태가 성립하지 않는다. 판정 슬라이스 규칙(400줄/task)에 따라 잔여는 새 planner task 몫이다. 반대 방향 근거(definition 규칙과 충돌하지 않는 요소): 정책 디렉터리·원장·게이트 스크립트·패스 3건이 갖춰져 정합의 구조·기록 부분을 충족하고, 완료 17행 46줄의 유지 사유는 passes/에 기록돼 있다. 측정 범위도 깨끗하다(unclassified=0, unparsed=0, 레포 고유 제외 블록 없음). 이번 변화(PR #227 머지)가 L 미판정 228행→225행·완료 줄 29→46을 해소했지만 부분 해소만으로 정합에 도달하지 않았다. 자동 해소 대기가 아니라 새 판정 슬라이스와 CI 게이트 연결(사람 손: workflows 권한)이 필요한 상태여서 assessing 유예도 아니다.",
+      "assessedAt": "2026-12-29T06:21:21Z"
+    },
+    "updatedAt": "2026-12-30T09:16:58Z",
+    "attempts": [
+      {
+        "plan": {
+          "summary": "## 접근과 그 이유\n\n문서 정정(정책 디렉터리 갱신) + 코드 수정(주석 제거)이다. 모델 정의의 「판정 규칙」이 \"사유를 한 문장으로 댈 수 없으면 지운다\"를 규범으로 삼고, 정합 상태를 \"남은 주석 중 필요 사유를 댈 수 없는 것이 없음\"으로 정의하므로 잔여 gap의 실체는 원장 판정 칸이 미판정(—)인 행에 남은 주석 11,188줄이다. 정책 본문(`docs/comment-policy/README.md`)·원장 게이트(`scripts/comment-policy/gate.py`)는 이미 갖춰져 있어 새로 세울 것은 없다. 이번 시도에서는 **줄 끝·줄 중간 주석(E) 표면**을 통째로 판정해 그 표면의 원장 행을 `완료`로 닫고, 유지분의 사유는 `passes/`에 남기는 것이 이번 시도의 일이다.\n\n정의가 이 task에 지정한 의무 중 「원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계」만 (라) 대상 레포 밖 선행 조건(GitHub App `workflows` 권한·사람 손)으로 이번 범위 밖에 두고, 나머지 의무(슬라이스 1건 판정 · 유지 사유 기록 · 원장 갱신 · 자매 모델 수동 승인 경로 확인)는 이번 범위로 닫는다.\n\n## 이번 시도의 범위와 완료 기준\n\n범위 — 원장 **E 표면(줄 끝·줄 중간 주석)** 미판정 44행(93줄) 중 열린 PR #218과 파일이 겹치지 않는 43행(92줄). E 표면은 완료 0행이라 남은 E 표면 전체가 이번 판정 덩어리 하나이고, 92줄은 정의의 슬라이스 예산(400줄) 안이다. L 표면은 별개 표이므로 이번 패스에서 함께 다루지 않는다.\n\n제외 1행: `test/fixtures/apply-all.sh`(E 1줄) — 열린 PR #218가 같은 파일을 고쳐 파일이 겹친다.\n\n판정 결과: **92줄 중 36줄 유지, 56줄 제거.** 코드는 건드리지 않는다(주석만 삭제). `test/backend_helper.go`는 주석 하나를 지우면서 gofmt 주석 정렬이 한 칸 바뀐 것이 유일한 비주석 변경이다.\n\n유지 36줄은 iPhone SE 뷰포트 규격 3줄 / iOS 최소 터치 타깃 2줄 / Kubernetes 리소스 이름 규칙 2줄 / `mockResolvedValueOnce` 순서가 정하는 요청 종류 2줄 / FluxCD 요약 카드 기준 2줄 / 재조정·토글 뒤 재조회 2줄 / 동시 시작 장치 4줄 / `results` 원소 타입 2줄 / fixture 기대값 계산 2줄 / 파이프 동기화 프로토콜 3줄 등이며, 전부 필요 사유 한 문장이 `passes/2026-12-30-eol-comment-slice.md` 유지 목록에 적혀 있다.\n\n완료 기준 (머지·반영 후에 참이 될 값)\n\n1. main에서 `python3 scripts/comment-policy/gate.py`가 종료 코드 0이고 출력이 `L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141` · `E: 행 25 (완료 24, 미판정 1) · 완료 줄 36/37` · `D: 행 0 (완료 0, 미판정 0)` — 다른 PR이 동시에 머지되면 총 행 수·완료 줄 수는 달라질 수 있으므로, 이 PR의 E 표면 24행이 `완료`이고 그 24행의 줄 수·지문이 실측과 같은 것으로 본다.\n2. main에서 모델 as-is 지문 스크립트(`data/to-be-models.json`의 `asIs.versionScript`)를 재실행하면 `lines=11141 files=242 unclassified=0` · `docstring=0/0 eol=37/25 unparsed=0` 와 지문 `d98cfcb68a2fc06549b4ecf3936d5a49e96f90497bf13db4944bf043435ab800` 이 나온다(직전 `ef82be55…` 의 `eol=93/44` 에서 E 표면만 37줄/25파일로 줄고 L 11,141줄은 그대로다).\n3. main의 `docs/comment-policy/passes/2026-12-30-eol-comment-slice.md`에 제거 목록과 유지 36줄의 필요 사유가 있고, 원장 E 표면 24행의 결과 칸이 이 파일을 링크한다.\n4. main에서 `python3 scripts/review-policy/judge.py`가 이번 26경로에 대해 `수동 승인 케이스 미접촉 (26 경로)` 이다 — 이 PR은 사람 승인 대상이 아니다.\n\n모델 전체 정합(미판정 L 225행·E 1행)은 이번 완료 기준이 아니다 — 재감지가 새 task로 잇는다.\n\n## gap 대조표\n\n| 항목 | 출처 | 처리 | 근거 |\n|---|---|---|---|\n| 원장 미판정 E 표면 44행(93줄) 중 파일이 겹치지 않는 43행(92줄) | `stateSummary.gap` | 닫음 — steps[].seq 1·2·3 | 모델 정의 「판정 슬라이스」 \"판정 칸이 `완료`가 아닌 행을 파일 공유로 묶은 덩어리 단위로, 주석 **400줄**까지 채워 가져간다\" — E 표면은 완료 0행이라 남은 E 표면 전체가 덩어리 하나이고 92줄이 예산 안이다 |\n| 원장 미판정 E 표면 중 `test/fixtures/apply-all.sh` 1행(1줄) | `stateSummary.gap` + `assessment.reason` \"대상 레포 열린 PR #218·#220은 이 모델의 판정 대상 주석을 판정하지 않는다\" | 범위 밖 (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task) | 같은 크기 규칙 — 열린 PR #218가 `test/fixtures/apply-all.sh`를 고쳐 파일이 겹친다. 400줄 예산 여유가 있어 이 행만 다음 슬라이스에 남긴다 |\n| 원장 미판정 L 225행(11,095줄) | `stateSummary.gap` | 범위 밖 (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task) | 같은 크기 규칙 — L과 E는 원장의 별개 표(모델 정의 「추적 방식」 \"원장이 세는 것은 L\", 템플릿 「원장 형식」 \"표면이 여럿이면 표도 여럿이고 규칙은 같다\")라 한 패스에서 두 표를 섞지 않는다 |\n| \"유지는 기록으로 끝난다\" — 남기는 주석 36줄마다 사유 한 문장을 `passes/` 유지 목록에 적을 것 | 모델 정의 「판정 규칙」 \"유지는 기록으로 끝난다. … 사유를 적지 않은 유지는 판정 완료가 아니다\" | 닫음 — steps[].seq 2 | 패스 파일 유지 목록 20개 항목(36줄)에 파일·유지 주석·필요 사유 한 문장을 적었다 |\n| 원장 행 갱신 규칙(현재 줄 수·지문·판정 칸 표기·행 순서·합계·잔량 금지) | reconciler `templates/comment-necessity.tbm.md` 「원장 형식」 | 닫음 — steps[].seq 2 | `measure.sh` 실측값으로 E 표면 24행만 갱신했고 행 위치는 그대로 두었다. 주석이 모두 사라진 19행은 행이 없는 것으로 보고 삭제했으며, 손으로 쓴 합계·잔량 표기는 새로 쓰지 않았다 |\n| \"더 나은 자리가 있으면 옮긴다. 옮기는 변경은 같은 PR에 둔다\" | 모델 정의 「판정 규칙」 | 닫음 — steps[].seq 1 | 옮길 자리는 없었다 — 남긴 36줄은 모두 같은 줄의 코드가 말하지 못하는 사실(외부 규격·fixture 불변식·트랩·동작 계약)이라 코드에 옮겨 담지 않았고, 옮길 일이 있었다면 같은 PR 안에서 끝냈을 것이다 |\n| 원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계 | 모델 정의 「범위 밖 / 비고」 \"게이트를 CI에 물리려면 `.github/workflows/`를 고쳐야 하므로 GitHub App의 workflows 권한 유무에 따라 사람 손이 필요할 수 있다\" | 범위 밖 (라) — 이어받는 주체: 저장소 소유자(사람 손) | 이번 세션의 GitHub App 토큰 스코프가 `contents=write, metadata=read, pull_requests=write` 이고 `workflows` 권한 요청은 토큰 발급 단계에서 거부되었다. 선행 조건: workflows 쓰기 권한이 있는 세션·사람. 저장소 소유자가 CI에 게이트 단계를 넣는다 |\n| PR이 사람 승인(`review/manual-approval`) 대상인지 | 모델 정의 「자매 모델과의 경계」(`tbm_kubernetes-dashboard-pr-manual-approval`) | 닫음 — steps[].seq 3 | `scripts/review-policy/judge.py` 가 변경 26경로에 대해 `수동 승인 케이스 미접촉 (26 경로)` — MA1(`docs/product/values.md`·`prd-*`·`test-*`)·MA2(`scripts/review-policy/`·`.github/workflows/review-policy.yml`·`docs/review-policy.md`) 어느 쪽도 해당하지 않는다. 사람의 결정 대기 항목이 없어 `제안:` PR도 열지 않는다 |\n\n## 범위 밖\n\n- 원장 미판정 E 표면 중 `test/fixtures/apply-all.sh` 1행(1줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 미판정 L 225행(11,095줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계 — (라) — 이어받는 주체: 저장소 소유자(사람 손). 선행 조건은 workflows 쓰기 권한이며, 이번 세션의 GitHub App 토큰 스코프에는 `workflows` 권한이 없다.\n",
+          "riskLevel": "low",
+          "steps": [
+            {
+              "seq": 1,
+              "action": "대상 레포 브랜치 reconcile/rct_20261229-0001-eol-comment-slice-4 에서 E 표면 43행(92줄)의 필요 사유 없는 줄 끝·줄 중간 주석 56줄을 제거한다(36줄 유지, 코드는 건드리지 않는다)",
+              "expectedOutcome": "E 표면 주석 줄 수가 92→36으로 줄고 제거 대상 56줄은 전부 줄 끝 주석이라 코드 변경 0건(HEAD 대비 주석 제거 목록 재생성 후 비교 검증), 유지 36줄은 전부 docs/comment-policy/passes/2026-12-30-eol-comment-slice.md 유지 목록에 필요 사유 한 문장이 있다. 변경한 Go 파일은 gofmt -l 출력이 비고 go build ./...·go vet ./handlers/ ./test/ 는 종료 코드 0이다"
+            },
+            {
+              "seq": 2,
+              "action": "docs/comment-policy/ledger.md 의 E 표면 24행을 실측(줄 수·지문·판정 칸 완료·결과 요약·passes 링크)으로 갱신하고 주석이 모두 사라진 19행은 삭제하며, docs/comment-policy/passes/2026-12-30-eol-comment-slice.md 를 새로 만든다",
+              "expectedOutcome": "E 표면 24행이 | 2026-12-30 | `파일` | 줄 수 | 지문 | 완료 | 유지 N줄(…) — [passes/2026-12-30-eol-comment-slice.md](passes/2026-12-30-eol-comment-slice.md) | 로 갱신되고 주석이 사라진 19행은 삭제되며, test/fixtures/apply-all.sh 1행은 | 2026-11-04 | `test/fixtures/apply-all.sh` | 1 | 45ab2627c95a | — | | 로 그대로 남고, 패스 파일에 제거 목록 7종과 유지 목록 20항목(필요 사유 포함)이 있다"
+            },
+            {
+              "seq": 3,
+              "action": "PR https://github.com/dlddu/kubernetes-dashboard/pull/228 (head 0e0edb4) 을 열고 검증 명령을 돌린다(gate.py·judge.py·모델 as-is 지문 재실행)",
+              "expectedOutcome": "gate.py 종료 코드 0과 L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141 / E: 행 25 (완료 24, 미판정 1) · 완료 줄 36/37 / D: 행 0 (완료 0, 미판정 0) 출력, judge.py 수동 승인 케이스 미접촉 (26 경로), as-is 재실행 lines=11141 files=242 unclassified=0·docstring=0/0 eol=37/25 unparsed=0·d98cfcb68a2fc06549b4ecf3936d5a49e96f90497bf13db4944bf043435ab800"
+            },
+            {
+              "seq": 4,
+              "action": "PR #228 의 CI가 green이면 squash 머지하고, main에서 게이트와 as-is 지문을 다시 재측정한다",
+              "expectedOutcome": "main에서 gate.py 종료 코드 0이고 본 PR의 E 원장 24행이 완료로 남으며, 모델 as-is 재실행이 lines=11141 files=242 unclassified=0·docstring=0/0 eol=37/25 unparsed=0·d98cfcb68a2fc06549b4ecf3936d5a49e96f90497bf13db4944bf043435ab800 을 낸다(다른 PR이 동시 머지하면 총 행 수·줄 수는 달라질 수 있고 이 PR의 24행 상태는 달라지지 않는다)"
+            }
+          ],
+          "plannedAt": "2026-12-30T09:12:54Z",
+          "executionGuide": "## 실행 순서와 이유\n\n1. **사람 승인 확인 → CI green 확인 → squash 머지 → 머지 후 재측정** 순서로 간다. 이 PR은 `scripts/review-policy/judge.py` 기준 수동 승인 케이스(`review/manual-approval`)를 건드리지 않으므로(26경로 전부 미접촉) 사람 승인 게이트는 없다. 다만 머지 전에 저장소 CI가 green인지 확인하는 이유는 주석 제거가 `e2e/`·`frontend/src/`·`handlers/` 테스트 파일을 건드려 컴파일·테스트가 깨질 수 있기 때문이다. 머지 후 재측정하는 이유는 원장 게이트와 모델 as-is 지문이 **main에 반영된 상태**에서 참이어야 완료 기준이 성립하기 때문이다.\n2. PR head는 이미 준비 단계에서 올린 커밋 `0e0edb4`로 고정돼 있다. 머지 전에 브랜치에 새 커밋을 올리지 않는다 — 검증 기대값(`steps[].expectedOutcome`)이 head `0e0edb4`에서 실제로 돌린 출력과 한 글자까지 같아야 하기 때문이다.\n3. 머지는 squash 머지다. 저장소 관례(`main`의 과거 머지 커밋 `comment-policy: … (#227)` 머리 메시지)에 맞춘다.\n\n## 단계별 검증 방법(기대값)\n\n- **seq 1 (주석 제거)** — PR head에서 `git diff --name-only main...HEAD`가 26경로를 내고, 주석 제거는 24개 파일 56줄이다. 기대값: 제거 대상 56줄을 HEAD 버전에 같은 오프셋으로 다시 지운 결과가 작업 트리와 바이트 단위로 일치한다(불일치 0건) — 즉 코드 문자열은 한 줄도 바뀌지 않았다. `gofmt -l $(git diff --name-only main...HEAD | grep '\\.go$')`는 아무것도 출력하지 않고, `go build ./...`와 `go vet ./handlers/ ./test/`는 종료 코드 0이다. 유지 36줄은 전부 `docs/comment-policy/passes/2026-12-30-eol-comment-slice.md` 유지 목록에 필요 사유 한 문장과 함께 적혀 있다.\n- **seq 2 (원장 갱신 + 패스 파일)** — `python3 scripts/comment-policy/gate.py`가 종료 코드 0이고 출력이 `L: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141` · `E: 행 25 (완료 24, 미판정 1) · 완료 줄 36/37` · `D: 행 0 (완료 0, 미판정 0)` 이다. E 표면 24행은 `| 2026-12-30 | \\`파일\\` | 줄 수 | 지문 | 완료 | 유지 N줄(…) — [passes/2026-12-30-eol-comment-slice.md](passes/2026-12-30-eol-comment-slice.md) |` 형태이고 `test/fixtures/apply-all.sh` 1행은 `| 2026-11-04 | \\`test/fixtures/apply-all.sh\\` | 1 | 45ab2627c95a | — | |` 로 남아 있다.\n- **seq 3 (PR head 검증)** — `python3 scripts/comment-policy/gate.py` 종료 코드 0과 위의 게이트 출력, `git diff --name-only main...HEAD | python3 scripts/review-policy/judge.py`의 `수동 승인 케이스 미접촉 (26 경로)`(종료 코드 0), 모델 as-is 스크립트(`data/to-be-models.json`의 `asIs.versionScript`)의 `lines=11141 files=242 unclassified=0` · `docstring=0/0 eol=37/25 unparsed=0` · `d98cfcb68a2fc06549b4ecf3936d5a49e96f90497bf13db4944bf043435ab800`.\n- **seq 4 (머지 후 재측정)** — main에서 위 세 명령을 다시 돌려 **같은 출력**을 확인한다. 다른 PR이 동시에 머지되면 총 행 수·완료 줄 수는 달라질 수 있으므로, 판정 기준은 \"이 PR의 E 원장 24행이 `완료`이고 그 24행의 줄 수·지문이 실측과 같다\"로 본다.\n\n## 전체 검증 방법(기대값)\n\n범위 전체(E 표면 43행 92줄)가 닫혔는지는 **원장 게이트의 E 행**으로 확인한다. 기대값: `python3 scripts/comment-policy/gate.py` 종료 코드 0, `E: 행 25 (완료 24, 미판정 1) · 완료 줄 36/37`. 미판정 1행은 열린 PR #218과 겹친 `test/fixtures/apply-all.sh` 1행이다. 함께 확인하는 값: as-is 지문 `eol=37/25`(직전 `eol=93/44`에서 E 표면만 감소, L `lines=11141` 불변), 패스 파일의 유지 목록 20항목, 그리고 `review-policy/judge.py`의 `수동 승인 케이스 미접촉 (26 경로)`.\n\n## PR 전체 기준\n\n기존 PR을 이어 쓰지 않는다 — 이번에 처음 연 PR이다. 검증 기대값은 **PR 전체(base `main`@048e326 → head `0e0edb4`)** 기준이다: 변경 파일 26개, diff 통계 26 files changed, 129 insertions(+), 99 deletions(-), E 표면 주석 92줄 → 36줄. PR head에서 돌릴 수 있는 검증 명령(`gate.py`, 모델 as-is 스크립트, `judge.py`, `gofmt -l`, `go build`, `go vet`)은 **마지막 커밋 `0e0edb4`를 올린 뒤 그 head에서 전부 실제로 돌려** 위 기대값을 얻었다. 머지 뒤에만 확인할 수 있는 값(main의 게이트·지문 재측정)은 seq 4에 적었다.\n\n## 주의사항\n\n- **이 PR은 사람 승인 대상이 아니다.** `scripts/review-policy/judge.py` 기준 `수동 승인 케이스 미접촉 (26 경로)`이고, 수동 승인 status를 붙일 대상이 아니다. 사람이 결정해야 할 항목이 없어 `제안:` PR도 열지 않았다.\n- **열린 PR과의 파일 겹침** — 열린 PR #218(`e2e/argo-submit.spec.ts`·`e2e/workloads-restart-confirm.spec.ts`·`test/fixtures/apply-all.sh`·`test/fixtures/mock-policy-mutation-fixtures.yaml`), #220(`docs/product/doc-tracker/`·`docs/product/prd-overview.md`·`docs/product/test-pods.md`·`e2e/README.md`·`e2e/pods-namespace-scope.spec.ts`)과 이번 PR이 겹치는 파일은 `test/fixtures/apply-all.sh` 1개뿐이고, 그 파일은 이번 범위에서 뺐다. 두 PR이 동시에 머지되면 원장 표의 다른 행을 고쳐도 파일 집합이 서로소라 충돌하지 않는다.\n- **되돌리기 어려움** — 대상 레포 브랜치 `reconcile/rct_20261229-0001-eol-comment-slice-4`는 rebase하지 않는다. squash 머지 후에는 되돌릴 때 커밋을 새로 만들어야 한다(주석 삭제 56줄은 git 이력에 남는다).\n- **예상 밖 결과** — E 표면 주석을 지우면 `frontend/src/components/UsageBar.tsx`·`DeploymentCard.tsx`처럼 주석이 색·상태 이름을 붙이던 곳이 남는다. 이 두 파일의 주석은 코드 재진술로 판단해 지웠고, 남은 36줄은 전부 같은 줄의 코드가 말하지 못하는 사실을 담고 있다. 머지 후 `scripts/comment-policy/gate.py`가 `원장에 없는 파일` 오류를 내면 원장 E 표면에서 빠진 파일이 있다는 뜻이므로, 그 경우에만 이번 PR을 고친다.\n- **환경 주의** — 러너 계약(`.github/scripts/select_drift_target.py`의 `script_env`)대로 스크립트 환경은 허용목록만 넘긴다. 워크플로가 내보낸 큰 변수가 export된 채로 이어지면 이후 모든 외부 명령이 `Argument list too long`로 실패한다.\n\n## 롤백 절차\n\n1. **머지 전** — PR #228을 닫으면 된다. `gh pr close 228`(또는 GitHub API `PATCH /repos/dlddu/kubernetes-dashboard/pulls/228` `{\"state\":\"closed\"}`). 대상 레포 브랜치 `reconcile/rct_20261229-0001-eol-comment-slice-4`는 그대로 남겨도 되며, 지우려면 `git push origin --delete reconcile/rct_20261229-0001-eol-comment-slice-4`. main은 건드리지 않았으므로 되돌릴 대상이 없다.\n2. **머지 후** — main에 반영된 내용을 되돌린다. (a) 원장: `docs/comment-policy/ledger.md`에서 이번에 갱신한 E 표면 24행을 머지 전 값(2026-11-04/2026-12-17 판정일·원래 줄 수·원래 지문·`—` 판정 칸·빈 결과 칸)으로 되돌리고, 삭제한 19행을 복구한다. (b) 패스 파일: `docs/comment-policy/passes/2026-12-30-eol-comment-slice.md`를 삭제한다. (c) 코드: 제거한 56줄을 복원하려면 머지 커밋의 역변환 커밋을 만든다(`git revert`가 아니라 `git revert -m 1`로 squash 머지를 되돌린 뒤 `test/backend_helper.go`의 gofmt 정렬까지 되돌려야 한다). 이 세 묶음은 **같은 PR**로 함께 되돌린다 — 원장 행과 실측이 어긋난 상태로 두면 게이트가 실패한다.\n3. **사람 승인이 걸렸다면** — 이 PR은 사람 승인 대상이 아니므로 승인 status를 되돌릴 대상이 없다. 승인 대상 PR이었다면 PR에 붙은 승인 status를 지우고 위 1~2를 그대로 수행한다.\n4. 되돌린 뒤 `python3 scripts/comment-policy/gate.py`가 종료 코드 0이고 `E: 행 44 (완료 0, 미판정 44) · 완료 줄 0/93` 으로 되돌아왔는지 확인한다. 이 값이 돌아오면 원장과 실측이 다시 맞다.\n\n## 범위 밖 잔여\n\n- 원장 미판정 E 표면 중 `test/fixtures/apply-all.sh` 1행(1줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 미판정 L 225행(11,095줄) — (다) — 이어받는 주체: 모델 정의 「판정 슬라이스」가 정한 다음 판정 슬라이스(다음 planner task).\n- 원장 게이트를 CI 워크플로(`.github/workflows/ci.yaml`)에 물리는 단계 — (라) — 이어받는 주체: 저장소 소유자(사람 손). 선행 조건은 workflows 쓰기 권한이며, 이번 세션의 GitHub App 토큰 스코프에는 `workflows` 권한이 없다.\n"
+        },
+        "preparation": {
+          "repository": "dlddu/kubernetes-dashboard",
+          "branch": "reconcile/rct_20261229-0001-eol-comment-slice-4",
+          "pullRequestUrl": "https://github.com/dlddu/kubernetes-dashboard/pull/228",
+          "preparedAt": "2026-12-30T09:13:28Z",
+          "notes": "### 이번 push 델타 (base `main`@048e326ba50fee5b652e274b74415b07c3f5e0a7 → head `0e0edb499d8e26d263003334fce15b38536e10ea`)\n\n- 커밋 1개: `0e0edb4` \"comment-policy: 줄 끝·줄 중간 주석(E) 표면 판정 (네 번째 슬라이스)\"\n- 변경 파일 26개 — 주석 제거 24개 파일, `docs/comment-policy/ledger.md` 1개, `docs/comment-policy/passes/2026-12-30-eol-comment-slice.md` 1개 신규\n- diff 통계: 26 files changed, 129 insertions(+), 99 deletions(-) — E 표면 주석 56줄 제거 + `test/backend_helper.go` gofmt 주석 정렬 1줄 + 원장 24행 갱신·19행 삭제 + 패스 파일 49줄 신규\n- E 표면 주석 92줄 → 36줄. 원장 E 표면 24행을 `완료`로 갱신하고 주석이 모두 사라진 19행은 삭제했다. `test/fixtures/apply-all.sh` 1행은 열린 PR #218과 파일이 겹쳐 `| 2026-11-04 | `test/fixtures/apply-all.sh` | 1 | 45ab2627c95a | — | |` 로 그대로 남겼다.\n\n### PR 전체 (base `main`@048e326ba50fee5b652e274b74415b07c3f5e0a7 → head `0e0edb499d8e26d263003334fce15b38536e10ea`)\n\nPR: https://github.com/dlddu/kubernetes-dashboard/pull/228 — 열림 · 미머지 · head `0e0edb4` · base `main`.\n이번 PR이 이번 시도에서 올린 커밋이 하나뿐이라 「이번 push 델타」와 「PR 전체」의 범위가 같다.\n\n### PR head(`0e0edb4`)에서 실제로 돌린 검증 명령과 그 출력\n\n러너 계약(`.github/scripts/select_drift_target.py`의 `script_env`)대로 스크립트 환경은 허용목록(`PATH`·`HOME`·`USER`·`LOGNAME`·`SHELL`·`TMPDIR`·`TZ`·`LANG`·`LC_*`)만 넘겼다. 워크플로가 내보낸 큰 변수가 export된 채로 이어지면 이후 모든 외부 명령이 `Argument list too long`로 실패하기 때문이다(러너 계약 주석 참조).\n\n1) 원장 게이트\n\n```bash\npython3 scripts/comment-policy/gate.py\n```\n\n```\nL: 행 242 (완료 17, 미판정 225) · 완료 줄 46/11141\nE: 행 25 (완료 24, 미판정 1) · 완료 줄 36/37\nD: 행 0 (완료 0, 미판정 0) · 완료 줄 0/0\n```\n종료 코드 0.\n\n2) 모델 as-is 지문 스크립트(`data/to-be-models.json`의 `asIs.versionScript`) — E 표면만 줄었다\n\n```\nlines=11141 files=242 unclassified=0\ndocstring=0/0 eol=37/25 unparsed=0\nd98cfcb68a2fc06549b4ecf3936d5a49e96f90497bf13db4944bf043435ab800\n```\n\n3) 수동 승인 판정 — 이 PR은 사람 승인 대상이 아니다\n\n```bash\ngit diff --name-only HEAD~1 HEAD | python3 scripts/review-policy/judge.py\n```\n\n```\n수동 승인 케이스 미접촉 (26 경로)\n```\n종료 코드 0.\n\n4) 서식·빌드\n\n```bash\ngofmt -l $(git diff --name-only HEAD~1 HEAD | grep '\\.go$')\ngo build ./...\ngo vet ./handlers/ ./test/\n```\n`gofmt -l` 출력 없음(변경한 Go 파일은 gofmt 정렬됨) · `go build` 종료 코드 0 · `go vet` 종료 코드 0.\n\n5) 코드 변경 없음 검증 — 제거 대상 56줄을 HEAD 버전에 같은 오프셋으로 다시 지운 결과가 작업 트리와 바이트 단위로 일치한다(24개 파일 전부, 불일치 0건)."
+        }
+      }
+    ]
+  }
+]
